@@ -1,0 +1,3 @@
+go test fuzz v1
+string("flowchart 00\nsubgraph 0\nsubgraph Y\nY--x0")
+int(132)
