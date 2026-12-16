@@ -561,7 +561,7 @@ func (m *model) report() {
 		state, msg = "blocked:kind=question", "An agent waits for your review of "+filepath.Base(m.path)
 	}
 	start, end := m.selected()
-	s := rex.Status(state, m.path, msg, fmt.Sprintf("%d-%d", start, min(end, len(m.doc.Lines)))) + ansi.SetWindowTitle("✎ "+clean(filepath.Base(m.path)))
+	s := rex.Status(state, m.path, msg, fmt.Sprintf("%d-%d", start, min(end, len(m.doc.Lines)))) + ansi.SetWindowTitle(clean(filepath.Base(m.path)))
 	if s != m.status {
 		m.status = s
 		fmt.Fprint(m.out, s)

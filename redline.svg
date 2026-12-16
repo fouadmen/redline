@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="512" height="512">
+  <title>Redline — Eclipse Raven</title>
+  <rect width="64" height="64" rx="9" fill="#050205"/>
+  <path fill="#f11008" d="M21 14a11.2 11.2 0 1 1 22 0C41 3 23 3 21 14Z"/>
+  <g id="wing">
+    <path fill="#f41008" d="M20 1C7 11 16 25 25 21Q15 31 6 16Q8 23 14 26Q4 25 3 13Q-3 32 16 29Q7 33 1 26Q3 41 21 26Q13 36 7 35Q12 39 22 29L32 19Q27 16 20 21Q15 21 10 11Q10 17 13 21C0 12 15 3 20 1Z"/>
+    <path fill="#a60517" d="M3 20Q9 29 19 26Q9 33 3 20ZM5 33Q11 34 19 28Q13 36 5 33Z"/>
+    <path fill="#ff1809" d="M23 33Q11 29 8 45Q14 36 23 33ZM26 35Q13 37 17 50Q17 43 22 41L21 46Q24 38 28 38Q22 42 23 52Q24 48 27 46Q24 53 29 58L28 50L32.3 63V55L29 40Q28 36 26 35Z"/>
+    <path fill="#ff7100" d="M19 11Q22 14 26 14L25 13Q30 15 32 20Q30 17 24 16L25 15Q21 15 19 11Z"/>
+    <path fill="#fff0cc" d="M21 28Q26 27 28 32Q21 36 21 28Z"/>
+    <circle cx="25" cy="29.5" r="1.6"/>
+  </g>
+  <use href="#wing" transform="translate(64 0) scale(-1 1)"/>
+  <path fill="#343054" d="M32 30Q38 32 32 54Q26 32 32 30"/>
+  <path fill="#8982c6" d="M32 32L33 36L32 49L31 36Z"/>
+  <path fill="#fff1cd" stroke="#e91008" stroke-width="1.5" d="M20 24Q32 13 44 24Q32 35 20 24Z"/>
+  <circle cx="32" cy="24" r="5.3" fill="#ffa300"/>
+  <path d="M32 19Q35.5 24 32 29Q28.5 24 32 19"/>
+</svg>

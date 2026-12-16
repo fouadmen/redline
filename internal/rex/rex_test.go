@@ -206,6 +206,10 @@ func TestRex(t *testing.T) {
 		t.Errorf("opened %+v", first)
 	}
 	wait("the reviewer", func() bool { return strings.Contains(screen(first.Block), "? keys") })
+	var tabs struct{ Windows []struct{ Label string } }
+	if err := rex(&tabs, "window", "ls", "-s", "idle", "--json"); err != nil || !slices.Contains(tabs.Windows, struct{ Label string }{"plan.md"}) {
+		t.Errorf("review tab %s (%v)", tabs.Windows, err)
+	}
 	// Drive the reading width through the actual terminal.
 	lookPath := filepath.Join(dir, "state", "redline", "look")
 	setZoom := func(key string, steps int) {

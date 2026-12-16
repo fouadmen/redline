@@ -1,4 +1,4 @@
-# redline
+# <img src="redline.svg" width="36" alt=""> redline
 
 Read and review Markdown in Rex. Comment on any part, and send the review to the coding agent in the next pane. The agent's edits and answers show up live.
 
