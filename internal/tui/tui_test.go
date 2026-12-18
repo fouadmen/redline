@@ -32,7 +32,6 @@ func open(t *testing.T, src string) *model {
 	return m
 }
 
-// work does what the main loop does in the background.
 func work(m *model) {
 	for len(m.jobs) > 0 {
 		todo := m.jobs
@@ -47,7 +46,6 @@ func work(m *model) {
 
 var named = strings.Fields("enter esc tab backspace space up down left right ctrl+s ctrl+d ctrl+u shift+enter")
 
-// press sends keys by name. Anything that isn't a key name is typed.
 func press(m *model, keys ...string) {
 	for _, k := range keys {
 		if slices.Contains(named, k) {
@@ -61,9 +59,8 @@ func press(m *model, keys ...string) {
 	}
 }
 
-// view is the screen as text.
 func view(m *model) string {
-	m.from = float64(m.top) // when it has stopped moving
+	m.from = float64(m.top)
 	m.paint()
 	var b strings.Builder
 	for y := range m.h {
@@ -104,7 +101,7 @@ func TestMonkey(t *testing.T) {
 		for range 300 {
 			k := keys[rnd.IntN(len(keys))]
 			log = append(log, k)
-			if rnd.IntN(40) == 0 { // an agent edits the file
+			if rnd.IntN(40) == 0 {
 				lines := strings.Split(m.src, "\n")
 				at := rnd.IntN(len(lines))
 				lines[at] = []string{"", "# New", "changed text here", "```"}[rnd.IntN(4)]
@@ -112,7 +109,7 @@ func TestMonkey(t *testing.T) {
 					lines = nil
 				}
 				os.WriteFile(m.path, []byte(strings.Join(lines, "\n")), 0o600)
-				m.docMod = m.docMod.Add(-1) // the clock may not have moved
+				m.docMod = m.docMod.Add(-1)
 				m.refresh()
 				work(m)
 				work(m)
@@ -140,7 +137,6 @@ func TestReviewFlow(t *testing.T) {
 		t.Errorf("%+v", c)
 	}
 
-	// Esc must not throw away text at once.
 	press(m, "c", "draft", "esc")
 	if m.edit == nil {
 		t.Fatal("the first esc closed the editor")
@@ -149,14 +145,12 @@ func TestReviewFlow(t *testing.T) {
 		t.Error("the second esc should cancel")
 	}
 
-	// A suggestion on one table row.
 	press(m, "/", "two words", "enter", "s", "!", "ctrl+s")
 	s := m.rev.Comments[1]
 	if s.Quote != "| 1 | two words |" || s.Suggest == nil || *s.Suggest != "| 1 | two words |!" {
 		t.Errorf("%+v", s)
 	}
 
-	// The agent applies it, adds lines above, and resolves the first comment.
 	src := "new\n\n" + strings.Replace(sample, s.Quote, *s.Suggest, 1)
 	os.WriteFile(m.path, []byte(src), 0o600)
 	review.Update(m.path, func(r *review.Review) error {
@@ -183,7 +177,6 @@ func TestReviewFlow(t *testing.T) {
 		t.Error("m should clear the changes")
 	}
 
-	// Deleting asks first.
 	press(m, "}", "d", "n")
 	if len(m.rev.Comments) != 2 {
 		t.Error("deleted without a yes")
@@ -199,7 +192,7 @@ func TestBurstsAndPastes(t *testing.T) {
 	if m.edit != nil || m.cur != 0 {
 		t.Error("a paste must not act as keys")
 	}
-	press(m, "jjc?why") // one message, as after a network hiccup
+	press(m, "jjc?why")
 	if m.cur != 2 || m.edit == nil || m.edit.value() != "?why" {
 		t.Errorf("cursor %d, editor %+v", m.cur, m.edit)
 	}
@@ -251,7 +244,7 @@ func TestClickOnLink(t *testing.T) {
 			for x := range row {
 				if strings.HasPrefix(string(row[x:]), word) && x >= m.col {
 					n := len(m.back)
-					for range 2 { // the second click on the same place counts as well
+					for range 2 {
 						if m.event(event{mouse: "press", x: x + dx, y: y}); len(m.back) > n || m.pick != nil {
 							return true
 						}
@@ -293,7 +286,6 @@ func TestSpaceReadsEverything(t *testing.T) {
 			t.Errorf("%s is unread", s.title)
 		}
 	}
-	// Coming back lands on what is left to read.
 	press(m, "g", "]", "u")
 	left := m.sectionAt(m.current().start)
 	m.open(m.path, 0)
@@ -317,7 +309,6 @@ func TestSendToAsk(t *testing.T) {
 	if r.Submitted == nil || !strings.Contains(r.Submitted.Text, "please hurry") || !strings.Contains(r.Submitted.Text, "why") || len(r.Unsent()) != 0 {
 		t.Errorf("%+v", r.Submitted)
 	}
-	// Approving needs no comments.
 	press(m, "a")
 	review.Wait(m.path, func() error { press(m, "S", "enter"); return nil })
 	if r, _ = review.Load(m.path); !strings.Contains(r.Submitted.Text, "# Review: approved") {
@@ -325,8 +316,6 @@ func TestSendToAsk(t *testing.T) {
 	}
 }
 
-// At any width the text keeps its full measure and nothing runs off the edge.
-// The outline shows by the width of the pane alone, even beside a wide table.
 func TestArrange(t *testing.T) {
 	m := open(t, sample+"\n| one | two | three | four |\n|--|--|--|--|\n"+strings.Repeat("| some longer words here to wrap ", 4)+"|\n\n"+strings.Repeat("word ", 60))
 	for _, notes := range []bool{false, true} {
@@ -341,7 +330,6 @@ func TestArrange(t *testing.T) {
 			if wants := w >= 1+20+3+minProse+12; (m.rail >= 0) != wants {
 				t.Fatalf("at %d: outline at %d", w, m.rail)
 			}
-			// The text is centered, unless that would put it against the outline.
 			if spare := w - m.room - 2*m.col; (spare < 0 || spare > 1) && !(m.rail >= 0 && m.col <= m.page+6) {
 				t.Fatalf("off-center at %d: column %d, measure %d", w, m.col, m.room)
 			}
@@ -373,7 +361,7 @@ func TestWideBlocksUseBothGutters(t *testing.T) {
 		if docked {
 			m.tree = &tree{shown: true}
 		}
-		m.resize(180, 50) // the outline keeps its column, so leave room for it
+		m.resize(180, 50)
 		if docked {
 			m.resize(240, 50)
 		}
@@ -386,7 +374,6 @@ func TestWideBlocksUseBothGutters(t *testing.T) {
 			if it.w <= m.room || it.x >= 0 || it.w+it.x <= m.room {
 				t.Fatalf("block %v has width %d at offset %d with %d prose columns", kind, it.w, it.x, m.room)
 			}
-			// Centered on the prose, unless that would leave the page.
 			left, right := m.col+it.x-m.page, m.w-(m.col+it.x+it.w)
 			off := 2*(m.col+it.x) + it.w - (2*m.col + m.room)
 			if left < 3 || right < 3 || (off < -1 || off > 1) && left != 3 && right != 3 {
@@ -453,7 +440,6 @@ func TestLongFileShowsAtOnce(t *testing.T) {
 	if m.partial || len(m.sections) != 800 || m.cur != 2 {
 		t.Errorf("partial=%v, %d sections, cursor %d", m.partial, len(m.sections), m.cur)
 	}
-	// A key that needs the whole file doesn't act on half of it.
 	m = start()
 	press(m, "G")
 	if it := m.current(); m.partial || !strings.Contains(it.plain, "the very end") {
@@ -525,7 +511,6 @@ func TestDecide(t *testing.T) {
 			t.Errorf("after %s: %s, want %s", c.key, m.rev.Verdict(m.src), c.want)
 		}
 	}
-	// Asking for changes can be sent on its own.
 	press(m, "R")
 	review.Wait(m.path, func() error { press(m, "S", "split it in two", "enter"); return nil })
 	r, _ := review.Load(m.path)
@@ -544,7 +529,6 @@ func TestFollowLinks(t *testing.T) {
 	if filepath.Base(m.path) != "other.md" || m.current().start != 1 {
 		t.Errorf("at %s:%d", m.path, m.current().start)
 	}
-	// Every way back works, and lands exactly where you left.
 	for _, k := range []string{"backspace", "esc", "left", "b"} {
 		if press(m, k); filepath.Base(m.path) != "doc.md" || m.current().start != 1 {
 			t.Errorf("%s should go back, at %s:%d", k, m.path, m.current().start)
@@ -570,6 +554,12 @@ func TestReadingWidth(t *testing.T) {
 	m.resize(160, 40)
 	press(m, "]", "J")
 	start, end := m.selected()
+	for _, width := range []int{40, 80, 160} {
+		m.resize(width, 40)
+		if a, b := m.selected(); a != start || b != end {
+			t.Fatalf("resize to %d changed selection from %d-%d to %d-%d", width, start, end, a, b)
+		}
+	}
 	full := m.room
 	press(m, "+")
 	if m.room >= full || loadLook().Zoom != 1 {
@@ -593,5 +583,42 @@ func TestReadingWidth(t *testing.T) {
 	press(m, "c", "+-0=")
 	if m.edit.value() != "+-0=" || m.look.Zoom != 0 {
 		t.Fatal("width keys intercepted typing")
+	}
+}
+
+func TestSingleFileTab(t *testing.T) {
+	m := open(t, sample)
+	m.files = m.files[:1]
+	press(m, "tab")
+	if m.tree == nil || !m.tree.focus {
+		t.Fatal("tab should focus the file tree")
+	}
+	press(m, "esc", "q")
+	if !m.quit {
+		t.Fatal("q should quit after leaving the tree")
+	}
+}
+
+func TestEmptyCommentEdit(t *testing.T) {
+	m := open(t, sample)
+	press(m, "c", "x", "enter", "e", "backspace", "enter")
+	if !m.msgErr || len(m.rev.Comments) != 1 || m.rev.Comments[0].Body != "x" {
+		t.Fatalf("empty edit: %q, %v", m.msg, m.rev.Comments)
+	}
+}
+
+func TestDeletedCommentDuringEdit(t *testing.T) {
+	m := open(t, sample)
+	press(m, "c", "original", "enter", "e", " added")
+	if _, err := review.Update(m.path, func(r *review.Review) error { r.Comments = nil; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	press(m, "enter")
+	if !m.msgErr || !strings.Contains(m.msg, "no comment") {
+		t.Fatal(m.msg)
+	}
+	r, err := review.Load(m.path)
+	if err != nil || len(r.Comments) != 0 {
+		t.Fatalf("review after edit: %v, %v", r, err)
 	}
 }

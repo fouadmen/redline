@@ -16,14 +16,13 @@ import (
 	"redline/internal/rex"
 )
 
-// event handles what the terminal reports.
 func (m *model) event(e event) cmd {
 	switch {
-	case e.dark != "":
-		if light := e.dark == "no"; light != m.look.Light && m.look.Theme == "" {
+	case e.background != backgroundUnknown:
+		if light := e.background == backgroundLight; light != m.look.Light && m.look.Theme == "" {
 			m.look.Light = light
 			m.useTheme()
-			m.try(m.look.save()) // so that it starts right next time
+			m.try(m.look.save())
 		}
 	case e.focus == "in":
 		m.blurred, m.unseen = false, false
@@ -38,7 +37,7 @@ func (m *model) event(e event) cmd {
 		m.paste(e.paste)
 	case e.key != "":
 		c := m.key(e.key)
-		m.report() // the cursor may have moved
+		m.report()
 		return c
 	}
 	return nil
@@ -60,8 +59,10 @@ func (m *model) paste(s string) {
 		}
 		m.tree.filter.insert(strings.ReplaceAll(s, "\n", " "))
 		m.filtered()
+	case m.path == "":
+		m.say("Press / to search, then paste.")
 	default:
-		m.say("Press c to comment, then paste.") // a paste must not run as commands
+		m.say("Press c to comment, then paste.")
 	}
 }
 
@@ -72,7 +73,7 @@ func (m *model) mouse(e event) cmd {
 			m.treeMouse(e, dir)
 			return nil
 		}
-		if dir == 0 && m.tree != nil && m.tree.focus { // a click on the text goes back to it
+		if dir == 0 && m.tree != nil && m.tree.focus {
 			m.leave(false)
 		}
 	}
@@ -93,7 +94,7 @@ func (m *model) mouse(e event) cmd {
 		if e.y < headRows || e.y >= headRows+m.bodyHeight() {
 			return nil
 		}
-		if e.x >= m.w-2 { // the map on the right
+		if e.x >= m.w-2 {
 			m.scroll((e.y-headRows)*m.total/m.bodyHeight() - m.top - m.bodyHeight()/2)
 			return nil
 		}
@@ -107,12 +108,12 @@ func (m *model) mouse(e event) cmd {
 			inMargin := m.margin > 0 && e.x >= m.col+m.room+2
 			insideWideBlock := !it.side && it.w > m.room && e.x < m.col+it.x+it.w
 			if row >= it.off && row < it.off+len(it.lines) && (it.side == inMargin || insideWideBlock) {
-				again := m.cur == i && m.mark < 0
-				m.cur, m.mark = i, -1
-				if link := m.scr.linkAt(e.x, e.y); link != "" { // only on the link itself
+				again := m.cur == i && m.selectionAnchor == noSelection
+				m.cur, m.selectionAnchor = i, noSelection
+				if link := m.scr.linkAt(e.x, e.y); link != "" {
 					return m.follow(link)
 				}
-				if again && it.diagram != "" { // a second click opens a drawing
+				if again && it.diagram != "" {
 					return m.key("enter")
 				}
 				break
@@ -138,7 +139,7 @@ func (m *model) key(k string) cmd {
 	case m.pick != nil:
 		p := m.pick
 		done, c := p.key(k)
-		if done && m.pick == p { // a choice may have opened another picker
+		if done && m.pick == p {
 			m.pick = nil
 		}
 		return c
@@ -159,14 +160,20 @@ func (m *model) key(k string) cmd {
 	}
 	m.msg = ""
 	if m.partial && !slices.Contains([]string{"j", "k", "down", "up", "q", "ctrl+c", "?", "ctrl+d", "ctrl+u", "pgdown", "pgup", "g"}, k) {
-		m.whole() // the rest is a blink away, so finish it now
+		m.whole()
 	}
 	return m.browseKey(k)
 }
 
 func (m *model) browseKey(k string) cmd {
+	if m.path == "" {
+		switch k {
+		case "f", "tab", "shift+tab", "e", "c", "s", "S", "a", "R", "Y", "E", "D", "m":
+			m.say("Open a Markdown file to use this command.")
+			return nil
+		}
+	}
 	it := m.current()
-	c := it.comment
 	isComment := func(it *item) bool { return it.comment != nil }
 	switch k {
 	case "q", "ctrl+c":
@@ -174,38 +181,19 @@ func (m *model) browseKey(k string) cmd {
 	case "?":
 		m.help, m.helpTop = true, 0
 
-	// Moving.
 	case "j", "down":
-		m.mark = -1
+		m.selectionAnchor = noSelection
 		m.step(1)
 	case "k", "up":
-		m.mark = -1
+		m.selectionAnchor = noSelection
 		m.step(-1)
 	case "J", "shift+down", "K", "shift+up":
-		if m.mark < 0 {
-			m.mark = m.cur
+		if m.selectionAnchor == noSelection {
+			m.selectionAnchor = m.cur
 		}
-		mark := m.mark
-		m.selectItem(m.cur+map[bool]int{true: 1, false: -1}[k == "J" || k == "shift+down"], false)
-		m.mark = mark
+		m.selectItem(m.cur+dirOf(k == "J" || k == "shift+down"), false)
 	case "esc":
-		switch {
-		case m.mark >= 0:
-			m.mark = -1
-		case m.query != "":
-			m.query = ""
-			m.layout()
-		case m.view != viewRead:
-			m.setView(m.view)
-		default:
-			m.goBack(false)
-		}
-	case "z":
-		m.look.Focus = !m.look.Focus
-		m.try(m.look.save())
-		m.say("%s", map[bool]string{true: "Spotlight on. z turns it off.", false: "Spotlight off."}[m.look.Focus])
-	case "T":
-		m.chooseLook()
+		m.escapeReader()
 	case "ctrl+d", "pgdown":
 		m.scroll(m.bodyHeight() / 2)
 	case "ctrl+u", "pgup":
@@ -241,7 +229,28 @@ func (m *model) browseKey(k string) cmd {
 	case "t":
 		m.jumpList()
 
-	// Views.
+	case "backspace", "left", "b", "alt+left", "ctrl+o":
+		if !m.goBack(false) {
+			m.say("This is where you started.")
+		}
+	case "right", "alt+right":
+		if !m.goBack(true) {
+			m.say("Nothing to go forward to. Enter opens a link.")
+		}
+	default:
+		return m.readerAction(k, it)
+	}
+	return nil
+}
+
+func (m *model) readerAction(k string, it *item) cmd {
+	switch k {
+	case "z":
+		m.look.Focus = !m.look.Focus
+		m.try(m.look.save())
+		m.say("%s", map[bool]string{true: "Spotlight on. z turns it off.", false: "Spotlight off."}[m.look.Focus])
+	case "T":
+		m.chooseLook()
 	case "v":
 		m.setView(viewSource)
 	case "D":
@@ -261,17 +270,8 @@ func (m *model) browseKey(k string) cmd {
 	case "L":
 		m.problems()
 
-	// Comments.
-	case "c":
-		if c != nil && m.mark < 0 {
-			m.reply(c)
-			break
-		}
-		m.comment()
-	case "s":
-		m.suggest()
 	case "enter":
-		if c != nil {
+		if c := it.comment; c != nil {
 			m.reply(c)
 			break
 		}
@@ -280,56 +280,80 @@ func (m *model) browseKey(k string) cmd {
 			break
 		}
 		return m.openLinks(it.links)
-	case "x":
+	case "y":
+		if c := it.comment; c != nil {
+			m.copy(c.Body)
+		} else {
+			m.copy(m.text(m.selected()))
+		}
+		m.say("Copied.")
+
+	case "f":
+		m.browse()
+	case "tab", "shift+tab":
+		m.switchFile(dirOf(k == "tab"))
+	default:
+		return m.reviewKey(k, it)
+	}
+	return nil
+}
+
+func (m *model) escapeReader() {
+	switch {
+	case m.selectionAnchor != noSelection:
+		m.selectionAnchor = noSelection
+	case m.query != "":
+		m.query = ""
+		m.layout()
+	case m.view != viewRead:
+		m.setView(m.view)
+	default:
+		m.goBack(false)
+	}
+}
+
+func (m *model) switchFile(direction int) {
+	n := len(m.files)
+	if n < 2 {
+		m.browse()
+		return
+	}
+	index := (max(m.fileIndex(), 0) + direction + n) % n
+	m.try(m.open(m.files[index], 0))
+}
+
+func (m *model) reviewKey(k string, it *item) cmd {
+	c := it.comment
+	switch k {
+	case "c":
+		if c != nil && m.selectionAnchor == noSelection {
+			m.reply(c)
+			break
+		}
+		m.comment()
+	case "s":
+		m.suggest()
+	case "x", "d":
 		if c == nil {
 			m.say("Select a comment first. } goes to the next one.")
 			break
 		}
-		m.change(func(r *review.Review) error {
-			c, err := r.Get(c.ID)
-			if err != nil {
-				return err
-			}
+		if k == "d" {
+			m.confirmDelete(c.ID)
+			break
+		}
+		m.changeComment(c.ID, func(c *review.Comment) error {
 			c.Resolved = !c.Resolved
 			return nil
 		})
 	case "e":
-		if c == nil { // on the text itself, edit the file
+		if c == nil {
 			return m.editFile(m.path, it.start)
 		}
-		id := c.ID
-		m.edit = m.newEditor("Edit "+id, strings.TrimSpace(review.Mark(c.Severity)+" "+c.Body), false, func(text string) cmd {
-			m.change(func(r *review.Review) error {
-				c, err := r.Get(id)
-				if err != nil {
-					return err
-				}
-				if text == "" && c.Suggest == nil {
-					return fmt.Errorf("a comment can't be empty. Press d to delete it")
-				}
-				c.Severity, c.Body = review.ParseSeverity(text)
-				c.Sent = false
-				return nil
-			})
-			return nil
-		})
-	case "d":
-		if c == nil {
-			m.say("Select a comment first. } goes to the next one.")
-			break
-		}
-		id := c.ID
-		m.confirm = &confirm{"Delete " + id + "?", func() cmd {
-			m.change(func(r *review.Review) error {
-				r.Comments = slices.DeleteFunc(r.Comments, func(c *review.Comment) bool { return c.ID == id })
-				return nil
-			})
-			return nil
-		}}
+		m.editComment(c)
 	case "C":
 		m.listComments()
 
-	// Finishing.
 	case "S":
 		return m.send()
 	case "a":
@@ -337,60 +361,42 @@ func (m *model) browseKey(k string) cmd {
 	case "R":
 		m.decide(false)
 	case "m":
-		if len(m.hunks) == 0 {
-			m.say("There are no changes to mark.")
-			break
-		}
-		src := m.src
-		if m.change(func(r *review.Review) error { r.Baseline = &src; return nil }) {
-			m.say("Changes marked as seen.")
-		}
+		m.markChangesSeen()
 	case "Y":
-		m.copy(m.rev.Export(m.src, "", m.rev.Open()))
-		m.say("Review copied, %s.", count(len(m.rev.Open()), "comment"))
+		comments := m.rev.Open()
+		m.copy(m.rev.Export(m.src, "", comments))
+		m.say("Review copied, %s.", count(len(comments), "comment"))
 	case "E":
-		if len(m.rev.Open()) == 0 {
-			m.say("There are no open comments to export.")
-			break
-		}
-		if name, err := m.rev.Save(m.src); err != nil {
-			m.fail(err)
-		} else {
-			m.say("Saved %s.", m.rel(name))
-		}
-	case "y":
-		if c != nil {
-			m.copy(c.Body)
-		} else {
-			m.copy(m.text(m.selected()))
-		}
-		m.say("Copied.")
-
-	// Files.
-	case "f":
-		m.browse()
-	case "tab", "shift+tab":
-		if len(m.files) < 2 {
-			m.browse()
-			break
-		}
-		n := len(m.files)
-		m.try(m.open(m.files[(max(m.fileIndex(), 0)+dirOf(k == "tab")+n)%n], 0))
-	case "backspace", "left", "b", "alt+left", "ctrl+o":
-		if !m.goBack(false) {
-			m.say("This is where you started.")
-		}
-	case "right", "alt+right":
-		if !m.goBack(true) {
-			m.say("Nothing to go forward to. Enter opens a link.")
-		}
+		m.saveReview()
 	}
 	return nil
 }
 
+func (m *model) markChangesSeen() {
+	if len(m.hunks) == 0 {
+		m.say("There are no changes to mark.")
+		return
+	}
+	src := m.src
+	if m.change(func(r *review.Review) error { r.Baseline = &src; return nil }) {
+		m.say("Changes marked as seen.")
+	}
+}
+
+func (m *model) saveReview() {
+	if len(m.rev.Open()) == 0 {
+		m.say("There are no open comments to export.")
+		return
+	}
+	if name, err := m.rev.Save(m.src); err != nil {
+		m.fail(err)
+	} else {
+		m.say("Saved %s.", m.rel(name))
+	}
+}
+
 func (m *model) here() place { return place{m.path, m.current().start, m.top} }
 
-// goBack returns to where a link was followed, or forward again.
 func (m *model) goBack(forward bool) bool {
 	from, to := &m.back, &m.ahead
 	if forward {
@@ -410,7 +416,7 @@ func (m *model) goBack(forward bool) bool {
 		m.gotoLine(p.line)
 	}
 	*from, *to = (*from)[:n-1], append(*to, now)
-	m.top = p.top // exactly as you left it
+	m.top = p.top
 	m.clamp()
 	if m.path != now.path {
 		m.from = float64(m.top)
@@ -433,9 +439,8 @@ func (m *model) try(err error) {
 
 func (m *model) matches(it *item) bool { return strings.Contains(it.plain, strings.ToLower(m.query)) }
 
-// fileIndex is the place of this file among those to step through, or -1.
 func (m *model) fileIndex() int {
-	if m.indexOf != m.path { // resolving paths is slow, so only for a file of the same name
+	if m.indexOf != m.path {
 		m.indexOf = m.path
 		name := base(m.path)
 		m.index = slices.IndexFunc(m.files, func(f string) bool {
@@ -454,9 +459,9 @@ func (m *model) setView(v viewMode) {
 	m.layout()
 	m.gotoLine(line)
 	if v == viewDiff {
-		m.cur = -1 // so that the first item counts too
+		m.cur = -1
 		m.jumpChange(1)
-		m.cur = max(m.cur, 0) // a change of blank lines has nothing to go to
+		m.cur = max(m.cur, 0)
 		m.msg = ""
 	}
 }
@@ -540,7 +545,7 @@ func (m *model) searching() {
 	}
 	m.query = q
 	m.layout()
-	m.selectItem(m.searchFrom, false) // each letter narrows the same search
+	m.selectItem(m.searchFrom, false)
 	if q != "" && !m.matches(m.current()) {
 		m.jump(1, "match", m.matches)
 		m.msg = ""
@@ -579,8 +584,6 @@ func (m *model) zoomKey(k string) {
 	}
 }
 
-// space is the one key that gets you through a document: it scrolls to the end
-// of a section, marks it read, and goes on to the next unread one.
 func (m *model) space() {
 	i := m.sectionAt(m.current().start)
 	if i < 0 || m.view != viewRead {
@@ -596,7 +599,6 @@ func (m *model) space() {
 	}
 	if bottom > m.top+m.bodyHeight() {
 		m.scroll(min(m.bodyHeight()-2, bottom-m.top-m.bodyHeight()))
-		// Keep the cursor in this section, so the next press finishes it.
 		for m.cur > 0 && m.items[m.cur].start > s.end {
 			m.cur--
 		}
@@ -612,6 +614,10 @@ func (m *model) space() {
 			return
 		}
 	}
+	if m.path == "" {
+		m.say("You have read all of it.")
+		return
+	}
 	m.say("You have read all of it. S sends your comments, a approves.")
 }
 
@@ -622,13 +628,47 @@ func (m *model) markRead(i int, read bool) bool {
 	}
 	this := m.fingerprint(i)
 	return m.change(func(r *review.Review) error {
-		// Forget sections that no longer exist.
 		r.Read = slices.DeleteFunc(r.Read, func(h string) bool { return h == this || !known[h] })
 		if read {
 			r.Read = append(r.Read, this)
 		}
 		return nil
 	})
+}
+
+func (m *model) changeComment(id string, update func(*review.Comment) error) {
+	m.change(func(r *review.Review) error {
+		c, err := r.Get(id)
+		if err != nil {
+			return err
+		}
+		return update(c)
+	})
+}
+
+func (m *model) editComment(c *review.Comment) {
+	id := c.ID
+	m.edit = m.newEditor("Edit "+id, strings.TrimSpace(review.Mark(c.Severity)+" "+c.Body), false, func(text string) cmd {
+		m.changeComment(id, func(c *review.Comment) error {
+			if text == "" && c.Suggest == nil {
+				return fmt.Errorf("a comment can't be empty. Press d to delete it")
+			}
+			c.Severity, c.Body = review.ParseSeverity(text)
+			c.Sent = false
+			return nil
+		})
+		return nil
+	})
+}
+
+func (m *model) confirmDelete(id string) {
+	m.confirm = &confirm{"Delete " + id + "?", func() cmd {
+		m.change(func(r *review.Review) error {
+			r.Comments = slices.DeleteFunc(r.Comments, func(c *review.Comment) bool { return c.ID == id })
+			return nil
+		})
+		return nil
+	}}
 }
 
 func (m *model) comment() {
@@ -651,7 +691,6 @@ func (m *model) addComment(start, end int, text string, suggest *string) {
 	if strings.TrimSpace(text) == "" && suggest == nil {
 		return
 	}
-	// The file may have changed while you were typing. Follow the text.
 	var c *review.Comment
 	if m.change(func(r *review.Review) error {
 		if end > len(m.doc.Lines) {
@@ -669,18 +708,14 @@ func (m *model) addComment(start, end int, text string, suggest *string) {
 }
 
 func (m *model) suggest() {
-	if c := m.current().comment; c != nil && m.mark < 0 {
+	if c := m.current().comment; c != nil && m.selectionAnchor == noSelection {
 		value := m.text(c.Start, c.End)
 		if c.Suggest != nil {
 			value = *c.Suggest
 		}
 		id := c.ID
 		m.edit = m.newEditor("Suggestion for "+id+" · empty means delete", value, true, func(text string) cmd {
-			m.change(func(r *review.Review) error {
-				c, err := r.Get(id)
-				if err != nil {
-					return err
-				}
+			m.changeComment(id, func(c *review.Comment) error {
 				c.Suggest, c.Sent = &text, false
 				return nil
 			})
@@ -709,11 +744,7 @@ func (m *model) reply(c *review.Comment) {
 	id := c.ID
 	m.edit = m.newEditor("Reply to "+id, "", false, func(text string) cmd {
 		if text != "" {
-			m.change(func(r *review.Review) error {
-				c, err := r.Get(id)
-				if err != nil {
-					return err
-				}
+			m.changeComment(id, func(c *review.Comment) error {
 				c.Reply(review.You, text)
 				c.Resolved = false
 				return nil
@@ -724,8 +755,6 @@ func (m *model) reply(c *review.Comment) {
 	m.show(m.cur)
 }
 
-// decide approves this version or asks for changes. Doing the same again takes
-// it back.
 func (m *model) decide(approve bool) {
 	hash, src := review.Hash(m.src), m.src
 	was := m.rev.Rejected == hash
@@ -834,7 +863,6 @@ func (m *model) problems() {
 	m.pick = newPicker("Problems", cs, 0)
 }
 
-// jumpList offers every place worth going to, in the order of the file.
 func (m *model) jumpList() {
 	type spot struct {
 		line int
@@ -881,7 +909,6 @@ func (m *model) jumpList() {
 	m.pick = newPicker("Jump to", cs, cur)
 }
 
-// visit opens another file and remembers the way back.
 func (m *model) visit(path string, line int) error {
 	from := m.here()
 	if err := m.open(path, line); err != nil {
@@ -941,6 +968,10 @@ func (m *model) follow(link string) cmd {
 		}
 		return nil
 	}
+	if m.path == "" {
+		m.say("File links need a document path.")
+		return nil
+	}
 	st, err := os.Stat(t.Path)
 	switch {
 	case err != nil:
@@ -971,7 +1002,7 @@ func (m *model) editFile(path string, line int) cmd {
 			ed = e
 		}
 	}
-	argv := strings.Fields(ed) // may hold flags, such as "code --wait"
+	argv := strings.Fields(ed)
 	if len(argv) == 0 {
 		m.say("Set EDITOR to edit files from here.")
 		return nil
@@ -992,8 +1023,6 @@ func (m *model) editFile(path string, line int) cmd {
 
 func (m *model) copy(text string) { fmt.Fprint(m.out, ansi.SetSystemClipboard(text)) }
 
-// send hands the review to an agent: one that waits in "redline ask", or one
-// in another pane.
 func (m *model) send() cmd {
 	if len(m.rev.Unsent()) == 0 && !m.rev.Decided(m.src) {
 		m.say("Nothing new to send. Press c to comment, or a to approve.")
@@ -1089,10 +1118,7 @@ func (m *model) composeFor(a rex.Agent, agents []rex.Agent) {
 	})
 }
 
-// compose asks for an optional note, then delivers the review. If that fails,
-// it opens again with the note, so nothing typed is lost.
 func (m *model) compose(to, note string, other func() cmd, deliver func(text string, done func(error) cmd) cmd) {
-	// Settle what is being sent now. Anything that changes later stays unsent.
 	cs, src, path := m.rev.Unsent(), m.src, m.path
 	what := count(len(cs), "comment")
 	if m.rev.Decided(src) {

@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-// TestCorpus draws a folder of diagrams: CORPUS=dir go test -run Corpus -v
 func TestCorpus(t *testing.T) {
 	dir := os.Getenv("CORPUS")
 	if dir == "" {
@@ -42,7 +41,6 @@ func TestCorpus(t *testing.T) {
 	t.Logf("%d diagrams, %d failed, %d wider than %d", len(files), bad, wide, most)
 }
 
-// TestShow prints one diagram: SHOW=file W=100 go test -run Show -v
 func TestShow(t *testing.T) {
 	for _, f := range strings.Fields(os.Getenv("SHOW")) {
 		src, err := os.ReadFile(f)

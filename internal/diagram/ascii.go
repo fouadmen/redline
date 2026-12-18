@@ -14,9 +14,6 @@ var (
 	reTree = regexp.MustCompile("^[\\s│|]*(?:[├└╰]─+|[|+`]--+)\\s*[^\\s─+-]")
 )
 
-// ASCII redraws a drawing made of characters. It keeps every character in its
-// place, joins the lines up, and finds the boxes. It reports false when the
-// text doesn't look like a drawing.
 func ASCII(lines []string) (*Canvas, bool) {
 	marks, art, trees := 0, 0, 0
 	for _, l := range lines {
@@ -56,7 +53,7 @@ func ASCII(lines []string) (*Canvas, bool) {
 
 type art2 struct {
 	c    *Canvas
-	mask []uint8 // how each cell connects, 0 for text
+	mask []uint8
 }
 
 func (a *art2) r(x, y int) rune {
@@ -75,7 +72,6 @@ func isRune(r rune, set string) bool { return strings.ContainsRune(set, r) }
 
 func wordy(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' }
 
-// lines finds what is a line and gives it a proper character.
 func (a *art2) lines() {
 	c := a.c
 	type change struct {
@@ -89,7 +85,6 @@ func (a *art2) lines() {
 		a.mask[i] = mask
 		todo = append(todo, change{i, ch, role})
 	}
-	// An upright bar counts when something continues it above or below.
 	upright := func(x, y int) bool {
 		up, down := a.r(x, y-1), a.r(x, y+1)
 		return isRune(up, "|+^'.") || isRune(down, "|+vV'.") || maskOf(up)&south != 0 || maskOf(down)&north != 0
@@ -116,9 +111,9 @@ func (a *art2) lines() {
 				before, after := a.r(x-1, y), a.r(end, y)
 				n := end - x
 				tied := isRune(before, "+|<'.`") || isRune(after, "+|>'.") || maskOf(before) != 0 || maskOf(after) != 0
-				flag := n <= 2 && wordy(after) && !isRune(before, "+|<>")    // --json
-				inWord := n == 1 && (wordy(before) || wordy(after) || !tied) // a-b
-				sum := r == '=' && n == 1                                    // x = y
+				flag := n <= 2 && wordy(after) && !isRune(before, "+|<>")
+				inWord := n == 1 && (wordy(before) || wordy(after) || !tied)
+				sum := r == '=' && n == 1
 				if flag || inWord || sum || n == 2 && !tied && after != '>' {
 					x = end - 1
 					continue
@@ -150,7 +145,7 @@ func (a *art2) lines() {
 					m |= south
 				}
 				if r != '+' && (m&(east|west) == 0 || m&(north|south) == 0) {
-					continue // just punctuation
+					continue
 				}
 				if m&(east|west) == 0 && m&(north|south) != north|south || m == 0 {
 					continue
@@ -178,8 +173,6 @@ func (a *art2) lines() {
 	}
 }
 
-// heal straightens the right side of boxes. Boxes written by hand, or by an AI,
-// are often a column or two off in some rows.
 func (a *art2) heal() {
 	c := a.c
 	m := func(x, y int) uint8 {
@@ -232,7 +225,6 @@ func (a *art2) heal() {
 	}
 }
 
-// boxes finds closed rectangles and colors them, inner ones on top.
 func (a *art2) boxes() {
 	c := a.c
 	m := func(x, y int) uint8 {
@@ -243,7 +235,6 @@ func (a *art2) boxes() {
 	}
 	type box struct{ x0, y0, x1, y1 int }
 	var found []box
-	// A side may be broken by an arrowhead or a label that sits on it.
 	side := func(ok func(i int) bool, from, to int) bool {
 		miss := 0
 		for i := from; i <= to; i++ {
@@ -262,7 +253,6 @@ func (a *art2) boxes() {
 			for x1 := x + 2; x1 < c.W; x1++ {
 				k := m(x1, y)
 				if k&west == 0 && c.at(x1, y).Role != FrameTitle {
-					// A title may interrupt the top: "┌─ name ─┐".
 					rest := false
 					for q := x1; q < c.W && q < x1+40; q++ {
 						if m(q, y)&(west|south) == west|south {
@@ -310,7 +300,7 @@ func (a *art2) boxes() {
 			if holds != outer {
 				continue
 			}
-			role, tint := Border, int8(-1)
+			role, tint := Border, GroupTint
 			if holds {
 				role = Frame
 			} else {
@@ -334,17 +324,15 @@ func (a *art2) boxes() {
 			}
 		}
 	}
-	// Text outside every box labels the lines around it.
 	if len(found) > 0 {
 		for i := range c.Cells {
-			if p := &c.Cells[i]; p.Role == Text && p.Tint == 0 {
+			if p := &c.Cells[i]; p.Role == Text && p.Tint == NoTint {
 				p.Role = Label
 			}
 		}
 	}
 }
 
-// tree tells names from the notes beside them in a listing of folders.
 func (a *art2) tree(lines []string) {
 	for y, l := range lines {
 		x := 0

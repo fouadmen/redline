@@ -1,4 +1,3 @@
-// Package rex talks to the Rex terminal around the reviewer.
 package rex
 
 import (
@@ -18,19 +17,17 @@ import (
 //go:embed agents.lua
 var agentsLua string
 
-// Agent is a coding agent running in a Rex terminal.
 type Agent struct {
 	Block   string `json:"block"`
 	Session string `json:"session"`
-	Label   string `json:"label"` // the session's
+	Label   string `json:"label"`
 	App     string `json:"app"`
-	State   string `json:"state"` // idle, working, blocked...
+	State   string `json:"state"`
 	Title   string `json:"title"`
 	Dir     string `json:"dir"`
-	Here    bool   `json:"here"` // in this pane's session
+	Here    bool   `json:"here"`
 }
 
-// appBinary is where the Mac app keeps its server, below the home directory.
 const appBinary = "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
 
 // Command prepares a run of the rex program. The Mac app's server runs actions
@@ -49,7 +46,6 @@ func Command(args ...string) *exec.Cmd {
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
-// Inside reports whether this process runs in a Rex terminal.
 func Inside() bool { return os.Getenv("REX_BLOCK") != "" }
 
 func run(args map[string]any) ([]Agent, error) {
@@ -85,19 +81,13 @@ func run(args map[string]any) ([]Agent, error) {
 	return agents, json.Unmarshal(res.Agents, &agents)
 }
 
-// Agents lists the agents in every session.
 func Agents() ([]Agent, error) { return run(map[string]any{}) }
 
-// Send pastes text into an agent's prompt and submits it.
 func Send(a Agent, text string) error {
 	_, err := run(map[string]any{"to": a.Block, "session": a.Session, "text": text})
 	return err
 }
 
-// Status is the escape sequence that tells Rex what the reviewer is doing. The
-// title carries the file, so the Lua actions can find its reviewer.
-//
-// The record "cursor" holds the lines selected, for comments from outside.
 func Status(state, file, msg, lines string) string {
 	if state == "clear" {
 		return "\x1b]7501;state=clear\x1b\\"

@@ -10,19 +10,16 @@ import (
 	"redline/internal/review"
 )
 
-// look is how you like things shown. It is kept between runs.
 type look struct {
-	Zoom   int    `json:"zoom,omitempty"` // narrows the reading width, in 25 percent steps
-	Theme  string `json:"theme"`          // "" picks one that suits the terminal
-	Focus  bool   `json:"focus"`          // dim all but what you are reading
+	Zoom   int    `json:"zoom,omitempty"`
+	Theme  string `json:"theme"`
+	Focus  bool   `json:"focus"`
 	Motion bool   `json:"motion"`
-	Light  bool   `json:"light"` // the terminal's background when last asked
+	Light  bool   `json:"light"`
 }
 
 func (l look) percent() int { return 100 + 25*l.Zoom }
 
-// changeWidth sets the reading width. The size of the text is the terminal's:
-// when it changes, the pane resizes and the page reflows.
 func (m *model) changeWidth(key string) {
 	step := m.look.Zoom
 	switch key {
@@ -35,9 +32,7 @@ func (m *model) changeWidth(key string) {
 	}
 	if step != m.look.Zoom {
 		m.look.Zoom = step
-		mark := m.mark
-		m.layout()
-		m.mark = mark
+		m.reflowSelection()
 		if err := m.look.save(); err != nil {
 			m.fail(err)
 			return
@@ -68,7 +63,6 @@ func (l look) save() error {
 	return os.WriteFile(lookFile(), b, 0o600)
 }
 
-// useTheme switches to the theme of the look.
 func (m *model) useTheme() {
 	name := m.look.Theme
 	if name == "" {
@@ -117,7 +111,7 @@ func (m *model) chooseLook() {
 	l.Motion = !l.Motion
 	add(map[bool]string{true: "Smooth scrolling: turn off", false: "Smooth scrolling: turn on"}[m.look.Motion], "", l)
 	m.pick = newPicker("Look", cs, cur)
-	m.pick.moved = func(i int) { // see it before you choose it
+	m.pick.moved = func(i int) {
 		m.look = looks[i]
 		m.useTheme()
 	}
@@ -127,24 +121,22 @@ func (m *model) chooseLook() {
 	}
 }
 
-// program is something to run in the foreground, such as an editor.
 type program struct {
 	cmd  *exec.Cmd
 	then func(error) after
 }
 
-func (p *program) run() error {
-	p.cmd.Stdin, p.cmd.Stdout, p.cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+func (p *program) run(in *os.File) error {
+	p.cmd.Stdin, p.cmd.Stdout, p.cmd.Stderr = in, os.Stdout, os.Stderr
 	return p.cmd.Run()
 }
 
-// zoom shows one drawing on the whole screen, to move around in.
 type zoom struct {
 	src    string
 	art    bool
 	c      *diagram.Canvas
 	x, y   int
-	turned int // which way it is laid out
+	turned int
 }
 
 func (m *model) openZoom(u unit) {

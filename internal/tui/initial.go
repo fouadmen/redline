@@ -2,8 +2,6 @@ package tui
 
 import "strings"
 
-// Initials, as in old books: the first letter of a text, three lines tall.
-// Upright strokes are thick and level ones thin, like a broad pen makes them.
 var initials = func() map[byte][6]string {
 	const art = `
 A ..###.. .##.##. ##...## ####### ##...## ##...##
@@ -42,7 +40,6 @@ Z ####### ....##. ...##.. ..##... .##.... #######`
 
 const initialWidth = 7
 
-// initial draws a letter in three lines, shaded from top to bottom.
 func initial(c byte, from, to color) [3]line {
 	px := initials[c&^0x20]
 	var out [3]line

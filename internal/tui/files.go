@@ -12,46 +12,39 @@ import (
 	"redline/internal/review"
 )
 
-// The folder: its Markdown files as a tree on the left. Moving over a file shows
-// it at once. Leaving the tree keeps it open.
-
-// node is a folder or a file.
 type node struct {
-	name    string // a folder that holds only a folder shows both, such as "docs/design"
+	name    string
 	path    string
-	key     string // the path below the root in lower case, to filter by
+	key     string
 	dir     bool
 	depth   int
 	kids    []*node
 	doc     review.DocInfo
-	files   int  // Markdown files inside, or 1
-	open    int  // open comments inside
-	changed bool // something inside changed since your last review
+	files   int
+	open    int
+	changed bool
 }
 
 type tree struct {
 	root     string
-	nodes    []*node // the top level
-	rows     []*node // what shows, in order
+	nodes    []*node
+	rows     []*node
 	expanded map[string]bool
 	cur, top int
-	filter   *field // while you type a filter
+	filter   *field
 	query    string
-	shown    bool  // beside the text, or over it in a narrow pane
-	focus    bool  // keys go to the tree
-	from     place // where you were before browsing
+	shown    bool
+	focus    bool
+	from     place
 	scanned  time.Time
 	scanning bool
 }
 
-// fill shows a new list of files. Folders stay open and the cursor stays on the
-// same file.
 func (t *tree) fill(docs []review.DocInfo) {
 	t.nodes = build(t.root, docs)
 	t.refill()
 }
 
-// build makes the tree of the files under root.
 func build(root string, docs []review.DocInfo) []*node {
 	prefix := strings.TrimSuffix(root, "/") + "/"
 	top := &node{dir: true, path: root}
@@ -81,8 +74,6 @@ func build(root string, docs []review.DocInfo) []*node {
 	return top.kids
 }
 
-// settle joins folders that hold only a folder, adds up what is inside, and
-// sorts folders before files.
 func settle(ns []*node, depth int) (files, open int, changed bool) {
 	for i, n := range ns {
 		for n.dir && len(n.kids) == 1 && n.kids[0].dir {
@@ -108,8 +99,6 @@ func settle(ns []*node, depth int) (files, open int, changed bool) {
 	return files, open, changed
 }
 
-// refill lists the rows that show. With a filter, that is every file that
-// matches and the folders it is in.
 func (t *tree) refill() {
 	at := ""
 	if n := t.current(); n != nil {
@@ -172,7 +161,6 @@ func (t *tree) toggle(n *node) {
 	}
 }
 
-// reveal opens the folders down to a file and puts the cursor on it.
 func (t *tree) reveal(path string) {
 	ns := t.nodes
 	for len(ns) > 0 {
@@ -196,7 +184,6 @@ func (t *tree) reveal(path string) {
 	t.refill()
 }
 
-// clear drops the filter and stays on the same row, opening the folders it is in.
 func (t *tree) clear() {
 	at := ""
 	if n := t.current(); n != nil {
@@ -206,7 +193,6 @@ func (t *tree) clear() {
 	t.reveal(at)
 }
 
-// unfold opens every folder, if all of it fits in h rows.
 func (t *tree) unfold(h int) {
 	var dirs []string
 	all := 0
@@ -228,7 +214,6 @@ func (t *tree) unfold(h int) {
 	t.refill()
 }
 
-// follow scrolls so the cursor shows, with a little room around it.
 func (t *tree) follow(rows int) {
 	pad := max(min(2, (rows-1)/2), 0)
 	t.top = min(t.top, t.cur-pad)
@@ -236,16 +221,12 @@ func (t *tree) follow(rows int) {
 	t.top = max(min(t.top, len(t.rows)-rows), 0)
 }
 
-// treeW is the width of the tree beside the text.
 func (m *model) treeW() int { return min(max(m.w/5, 26), 36) }
 
-// docked reports whether the tree sits beside the text. It does when the text
-// keeps a comfortable measure, and lies over it otherwise.
 func (m *model) docked() bool {
 	return m.tree != nil && m.tree.shown && m.w >= m.treeW()+3+minProse+3
 }
 
-// dockW is the columns the tree takes from the text.
 func (m *model) dockW() int {
 	if m.docked() {
 		return m.treeW()
@@ -253,7 +234,6 @@ func (m *model) dockW() int {
 	return 0
 }
 
-// treeEdge is the first column right of the tree, or 0 when it is hidden.
 func (m *model) treeEdge() int {
 	switch {
 	case m.docked():
@@ -264,7 +244,6 @@ func (m *model) treeEdge() int {
 	return 0
 }
 
-// treeListY is the row of the first file.
 func (m *model) treeListY() int {
 	if t := m.tree; t.filter != nil || t.query != "" {
 		return headRows + 2
@@ -274,8 +253,6 @@ func (m *model) treeListY() int {
 
 func (m *model) treeRows() int { return max(headRows+m.bodyHeight()-m.treeListY(), 1) }
 
-// browseRoot is the folder to show for a file: where you are, if the file is in
-// it, or else the repository of the file.
 func (m *model) browseRoot() string {
 	dir, _ := os.Getwd()
 	if dir = review.Canon(dir); !strings.HasPrefix(m.path, dir+"/") {
@@ -284,17 +261,9 @@ func (m *model) browseRoot() string {
 	return dir
 }
 
-// openFolder opens the first file. With a root, the folder shows beside it and
-// has the keys.
 func (m *model) openFolder(root string, docs []review.DocInfo) error {
-	if root == "" {
-		return m.open(m.files[0], 0)
-	}
 	m.tree = &tree{root: root, expanded: map[string]bool{}}
-	m.peeking = true
-	err := m.open(m.files[0], 0)
-	m.peeking = false
-	if err != nil {
+	if err := m.previewFile(m.files[0], 0); err != nil {
 		return err
 	}
 	m.msg = ""
@@ -303,9 +272,8 @@ func (m *model) openFolder(root string, docs []review.DocInfo) error {
 	return nil
 }
 
-// browse shows the folder and gives it the keys.
 func (m *model) browse() {
-	if m.tree == nil { // the file you are on shows at once, the rest when the folder is read
+	if m.tree == nil {
 		m.tree = &tree{root: m.browseRoot(), expanded: map[string]bool{}}
 		m.tree.fill([]review.DocInfo{{Path: m.path}})
 	}
@@ -317,7 +285,6 @@ func (m *model) browse() {
 	m.layout()
 }
 
-// scan reads the folder again in the background, if the list is older than age.
 func (m *model) scan(age time.Duration) {
 	t := m.tree
 	if t == nil || t.scanning || time.Since(t.scanned) < age {
@@ -337,7 +304,6 @@ func (m *model) scan(age time.Duration) {
 	})
 }
 
-// listed takes a fresh tree of the folder.
 func (m *model) listed(nodes []*node) {
 	t := m.tree
 	first := t.scanned.IsZero()
@@ -351,8 +317,6 @@ func (m *model) listed(nodes []*node) {
 	t.follow(m.treeRows())
 }
 
-// leave gives the keys back to the text. The file the tree showed stays open,
-// and esc goes back to the one you were reading before.
 func (m *model) leave(hide bool) {
 	t := m.tree
 	if hide || !m.docked() {
@@ -363,14 +327,10 @@ func (m *model) leave(hide bool) {
 		m.back, m.ahead = append(m.back, f), nil
 	}
 	t.from = place{}
-	if m.firstLook != nil {
-		m.jobs = append(m.jobs, m.firstLook)
-		m.firstLook = nil
-	}
+	m.queueBaseline()
 	m.layout()
 }
 
-// peek shows the file under the cursor and keeps the keys in the tree.
 func (m *model) peek() {
 	t := m.tree
 	t.follow(m.treeRows())
@@ -378,9 +338,7 @@ func (m *model) peek() {
 	if n == nil || n.dir || n.path == m.path {
 		return
 	}
-	m.peeking = true
-	err := m.open(n.path, 0)
-	m.peeking = false
+	err := m.previewFile(n.path, 0)
 	m.msg = ""
 	m.try(err)
 }
@@ -401,7 +359,7 @@ func (m *model) treeKey(k string) cmd {
 			k = "down"
 		case "shift+tab":
 			k = "up"
-		case "up", "down", "ctrl+n", "ctrl+p", "pgup", "pgdown": // move, and keep typing
+		case "up", "down", "ctrl+n", "ctrl+p", "pgup", "pgdown":
 		case "enter":
 			t.filter = nil
 		default:
@@ -443,7 +401,7 @@ func (m *model) treeKey(k string) cmd {
 		case n == nil:
 		case n.dir && t.isOpen(n) && t.query == "":
 			t.toggle(n)
-		default: // up to the folder it is in
+		default:
 			for i := t.cur - 1; i >= 0; i-- {
 				if t.rows[i].depth < n.depth {
 					move(i)
@@ -482,8 +440,6 @@ func (m *model) treeKey(k string) cmd {
 	return nil
 }
 
-// filtered narrows the tree to what the filter says, and shows the first file
-// that matches.
 func (m *model) filtered() {
 	t := m.tree
 	q := strings.TrimSpace(t.filter.String())
@@ -498,8 +454,6 @@ func (m *model) filtered() {
 	m.peek()
 }
 
-// treeMouse handles the mouse over the tree: the wheel scrolls it, a click
-// opens a folder or a file.
 func (m *model) treeMouse(e event, dir int) {
 	t := m.tree
 	if dir != 0 {
@@ -522,7 +476,6 @@ func (m *model) treeMouse(e event, dir int) {
 	m.leave(false)
 }
 
-// paintTree draws the folder on the left: beside the text, or over it.
 func (m *model) paintTree(h int) {
 	t, s, tr := m.t, &m.scr, m.tree
 	w := m.treeEdge()
@@ -531,7 +484,7 @@ func (m *model) paintTree(h int) {
 		bg = t.panel
 	}
 	s.fill(0, headRows, w, headRows+h, style{fg: t.text, bg: bg})
-	if t.plain || !m.docked() { // the edge, where no color shows it
+	if t.plain || !m.docked() {
 		for y := headRows; y < headRows+h; y++ {
 			s.put(w-1, y, text("│", style{fg: t.faint}), m.w)
 		}
@@ -539,9 +492,8 @@ func (m *model) paintTree(h int) {
 			s.shade(w, headRows, w+1, headRows+h, m.fade(0.6))
 		}
 	}
-	end := w - 1 // keep off the edge
+	end := w - 1
 
-	// The title, and how many files there are.
 	title := style{fg: t.muted, attr: bold}
 	if tr.focus {
 		title.fg = t.gold
@@ -594,12 +546,11 @@ func (m *model) paintTree(h int) {
 			s.put(0, y, text("▌", style{fg: t.gold}), end)
 		}
 		depth := min(n.depth, deepest)
-		for d := range depth { // lines down from each open folder
+		for d := range depth {
 			s.put(2+2*d, y, text("│", style{fg: t.faint.mix(bg, 0.4)}), end)
 		}
 		x := 2 + 2*depth
 
-		// On the right: comments, changes, approval, and how fresh it is.
 		var right line
 		badge := func(s string, st style) {
 			if right.w > 0 {
@@ -641,12 +592,12 @@ func (m *model) paintTree(h int) {
 		}
 		l := text(lead, style{fg: t.muted})
 		stem, ext := clean(n.name), ""
-		if !n.dir { // every file is Markdown, so the extension is quiet
+		if !n.dir {
 			if e := filepath.Ext(stem); e != stem {
 				stem, ext = strings.TrimSuffix(stem, e), e
 			}
 		}
-		if room := end - x - right.w - 1 - l.w; width(stem+ext) > room { // keep the start, which is what you look for
+		if room := end - x - right.w - 1 - l.w; width(stem+ext) > room {
 			stem, ext = cut(stem+ext, max(room, 1)), ""
 		}
 		l.add(stem, name)

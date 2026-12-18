@@ -71,7 +71,7 @@ func parseState(lines []string) (*graph, error) {
 			if len(stack) > 0 {
 				stack = stack[:len(stack)-1]
 			}
-		case l == "--": // regions side by side
+		case l == "--":
 		case strings.HasPrefix(l, "direction "):
 			if len(stack) == 0 {
 				g.dir = direction(l[10:])
@@ -124,7 +124,6 @@ func parseState(lines []string) (*graph, error) {
 			get(l, false)
 		}
 	}
-	// A state that is also a group: point at what is inside.
 	f := &flow{g: g}
 	for _, c := range g.clusters {
 		if n := g.byID[c.id]; n != nil {

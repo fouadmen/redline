@@ -13,13 +13,12 @@ import (
 	"redline/internal/mdparse"
 )
 
-// Finding is a mechanical problem in a document.
 type Finding struct {
 	Line int    `json:"line"`
 	Msg  string `json:"msg"`
 }
 
-const longParagraph = 150 // words
+const longParagraph = 150
 
 var (
 	reTodo     = regexp.MustCompile(`\b(TODO|FIXME|TBD|XXX)\b`)
@@ -35,14 +34,11 @@ var shownTags = strings.Fields(`a abbr b bdo blockquote br caption center cite c
 	dfn div dl dt em figcaption figure font h1 h2 h3 h4 h5 h6 hr i img ins kbd li mark ol p picture pre q rp rt ruby s
 	samp section small source span strike strong sub summary sup svg table tbody td tfoot th thead time tr tt ul var video wbr`)
 
-// Target is where a relative link leads.
 type Target struct {
-	Path   string // "" for the same file
+	Path   string
 	Anchor string
 }
 
-// Resolve splits a link into a file and an anchor. It reports false for links
-// with a scheme, such as https.
 func Resolve(doc, link string) (Target, bool) {
 	if reScheme.MatchString(link) || strings.HasPrefix(link, "//") {
 		return Target{}, false
@@ -57,6 +53,7 @@ func Resolve(doc, link string) (Target, bool) {
 	}
 	switch {
 	case path == "":
+	case doc == "":
 	case strings.HasPrefix(path, "/"): // from the repository's root, as on GitHub
 		root := Root(filepath.Dir(doc))
 		if _, err := os.Stat(filepath.Join(root, path)); err == nil {
@@ -68,7 +65,6 @@ func Resolve(doc, link string) (Target, bool) {
 	return Target{path, anchor}, true
 }
 
-// Root returns the Git repository around dir, or dir itself.
 func Root(dir string) string {
 	for d := dir; ; d = filepath.Dir(d) {
 		if _, err := os.Stat(filepath.Join(d, ".git")); err == nil {
@@ -80,12 +76,10 @@ func Root(dir string) string {
 	}
 }
 
-// IsMarkdown reports whether a path names a Markdown file.
 func IsMarkdown(path string) bool {
 	return slices.Contains([]string{".md", ".markdown", ".mdx"}, strings.ToLower(filepath.Ext(path)))
 }
 
-// FindAnchor returns the line an anchor points at, or 0.
 func FindAnchor(d *mdparse.Doc, anchor string) int {
 	for _, b := range d.Blocks {
 		if b.Kind == mdparse.KHeading && b.Slug == strings.ToLower(anchor) {
@@ -102,14 +96,13 @@ func FindAnchor(d *mdparse.Doc, anchor string) int {
 	return 0
 }
 
-// Lint looks for problems a machine can find, so the reader needn't.
 func Lint(path string, d *mdparse.Doc) []Finding {
 	var out []Finding
 	add := func(line int, format string, args ...any) {
 		out = append(out, Finding{line, fmt.Sprintf(format, args...)})
 	}
-	docs := map[string]*mdparse.Doc{} // other files, for their anchors
-	files := map[string]fs.FileInfo{} // what links lead to, nil when missing
+	docs := map[string]*mdparse.Doc{}
+	files := map[string]fs.FileInfo{}
 	lookup := func(p string) fs.FileInfo {
 		st, known := files[p]
 		if !known {
@@ -118,7 +111,7 @@ func Lint(path string, d *mdparse.Doc) []Finding {
 		}
 		return st
 	}
-	var trail []string // the headings above, by level
+	var trail []string
 	level, h1 := 0, 0
 	seen := map[string]int{}
 
@@ -183,7 +176,7 @@ func Lint(path string, d *mdparse.Doc) []Finding {
 
 		for _, l := range d.BlockLinks(b) {
 			t, ok := Resolve(path, l.URL)
-			if !ok {
+			if !ok || (path == "" && t.Path != "") {
 				continue
 			}
 			td := d
@@ -230,7 +223,6 @@ var reCodeSpan = regexp.MustCompile("`[^`]*`")
 
 func stripCode(l string) string { return reCodeSpan.ReplaceAllString(l, "") }
 
-// linkLine finds the line of a block that holds a link.
 func linkLine(d *mdparse.Doc, b mdparse.Block, url string) int {
 	for k, l := range d.Source(b) {
 		if strings.Contains(l, url) {

@@ -8,7 +8,6 @@ import (
 	"unicode/utf8"
 )
 
-// Style flags for inline spans.
 type Style uint16
 
 const (
@@ -19,18 +18,16 @@ const (
 	SLink
 	SImage
 	SHTML
-	SBreak // a hard line break; Text is empty
+	SBreak
 	SFootnote
 )
 
-// Span is a run of inline text with one style.
 type Span struct {
 	Text  string
 	Style Style
 	URL   string
 }
 
-// Link is a link found in inline text.
 type Link struct {
 	Text  string
 	URL   string
@@ -45,8 +42,6 @@ var (
 	reEntity  = regexp.MustCompile(`^&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});`)
 )
 
-// bareURL returns the URL at the start of s, without the punctuation that
-// ends the sentence around it.
 func bareURL(s string) string {
 	u := reBareURL.FindString(s)
 	for u != "" {
@@ -62,7 +57,6 @@ func bareURL(s string) string {
 	return u
 }
 
-// ParseInline parses inline Markdown into styled spans.
 func ParseInline(s string, refs map[string]string) []Span {
 	var out []Span
 	parseInline(s, 0, "", refs, &out)
@@ -86,15 +80,13 @@ func merge(in []Span) []Span {
 
 func isPunct(r rune) bool { return unicode.IsPunct(r) || unicode.IsSymbol(r) }
 
-// delim is a run of *, _ or ~ that may open or close emphasis.
 type delim struct {
-	span        int // index of the run's span
+	span        int
 	ch          byte
-	n, orig     int // characters left, and at the start
+	n, orig     int
 	open, close bool
 }
 
-// newDelim applies CommonMark's flanking rules to the run s[i:i+n].
 func newDelim(s string, i, n, span int) delim {
 	prev, next := ' ', ' '
 	if i > 0 {
@@ -113,8 +105,6 @@ func newDelim(s string, i, n, span int) delim {
 	return d
 }
 
-// emphasize pairs up delimiter runs and styles the spans between them. This is
-// CommonMark's "process emphasis".
 func emphasize(out []Span, ds []delim) {
 	for c := range ds {
 		for ds[c].close && ds[c].n > 0 {
@@ -144,7 +134,7 @@ func emphasize(out []Span, ds []delim) {
 			for k := ds[o].span + 1; k < ds[c].span; k++ {
 				out[k].Style |= style
 			}
-			for k := o + 1; k < c; k++ { // runs in between can no longer pair up
+			for k := o + 1; k < c; k++ {
 				ds[k].open, ds[k].close = false, false
 			}
 			for _, k := range []int{o, c} {
@@ -202,7 +192,6 @@ func parseInline(s string, style Style, url string, refs map[string]string, res 
 			}
 
 		case c == '[':
-			// Footnote reference [^1].
 			if i+1 < len(s) && s[i+1] == '^' {
 				if end := strings.IndexByte(s[i:], ']'); end > 2 {
 					emit(Span{Text: s[i : i+end+1], Style: style | SFootnote})
@@ -235,7 +224,6 @@ func parseInline(s string, style Style, url string, refs map[string]string, res 
 				case inner == "br", inner == "br/", inner == "br /":
 					sp = Span{Style: SBreak}
 				default:
-					// Text such as "<file, line>" is not a tag, so it stays visible.
 					sp = Span{Text: reTag.FindString(s[i:]), Style: style | SHTML}
 					end = len(sp.Text) - 1
 				}
@@ -293,7 +281,6 @@ func countRun(s string, i int, c byte) int {
 	return n
 }
 
-// findRun finds a run of exactly n copies of c at or after i.
 func findRun(s string, i int, c byte, n int) int {
 	for i < len(s) {
 		if s[i] == c {
@@ -309,8 +296,6 @@ func findRun(s string, i int, c byte, n int) int {
 	return -1
 }
 
-// parseLink parses "[text](url)", "[text][ref]", "[text][]" or "[ref]" at the
-// start of s. It returns the link text, target, and bytes consumed.
 func parseLink(s string, refs map[string]string) (text, target string, n int, ok bool) {
 	if len(s) == 0 || s[0] != '[' {
 		return
@@ -343,7 +328,6 @@ func parseLink(s string, refs map[string]string) (text, target string, n int, ok
 	text = s[1:end]
 	rest := s[end+1:]
 	if strings.HasPrefix(rest, "(") {
-		// Find the matching paren.
 		pd := 0
 		for i := 0; i < len(rest); i++ {
 			switch rest[i] {
@@ -389,7 +373,6 @@ func parseLink(s string, refs map[string]string) (text, target string, n int, ok
 	return "", "", 0, false
 }
 
-// PlainText strips inline Markdown, leaving readable text.
 func PlainText(s string, refs map[string]string) string {
 	var b strings.Builder
 	for _, sp := range ParseInline(s, refs) {
@@ -405,7 +388,6 @@ func PlainText(s string, refs map[string]string) string {
 	return strings.TrimSpace(b.String())
 }
 
-// Links returns every link and image in inline Markdown.
 func Links(s string, refs map[string]string) []Link {
 	var out []Link
 	spans := ParseInline(s, refs)
@@ -415,7 +397,6 @@ func Links(s string, refs map[string]string) []Link {
 			continue
 		}
 		text := sp.Text
-		// Join consecutive spans of the same link (e.g. partly bold text).
 		for k+1 < len(spans) && spans[k+1].URL == sp.URL && spans[k+1].Style&SImage == sp.Style&SImage {
 			k++
 			text += spans[k].Text
@@ -425,7 +406,6 @@ func Links(s string, refs map[string]string) []Link {
 	return out
 }
 
-// BlockLinks returns the links in a block, including links in table cells.
 func (d *Doc) BlockLinks(b Block) []Link {
 	switch b.Kind {
 	case KHeading, KParagraph, KListItem:

@@ -6,7 +6,6 @@ import (
 	"testing"
 )
 
-// From the command to the first full screen: BIG=file go test -bench Open
 func BenchmarkOpen(b *testing.B) {
 	f := os.Getenv("BIG")
 	if f == "" {

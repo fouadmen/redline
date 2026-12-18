@@ -2,19 +2,15 @@ package tui
 
 import "strings"
 
-// A small highlighter. It knows what comments, strings, numbers and keywords
-// look like in each language, and works out the rest from shape: a name before
-// a bracket is a function, a capital letter is a type.
-
 type grammar struct {
-	comment []string // start of a comment that runs to the end of the line
-	open    string   // start and end of a longer one
+	comment []string
+	open    string
 	shut    string
 	quotes  string
 	words   map[string]bool
 	consts  map[string]bool
 	anycase bool
-	plain   bool // no functions or types
+	plain   bool
 }
 
 func words(s string) map[string]bool {
@@ -73,7 +69,6 @@ var languages = func() map[string]string {
 	return m
 }()
 
-// highlight colors code and returns its lines.
 func highlight(code []string, lang string, t *theme) [][]span {
 	base := style{fg: t.text}
 	lang = strings.ToLower(lang)
@@ -98,7 +93,7 @@ func highlight(code []string, lang string, t *theme) [][]span {
 		g = grammars[name]
 	}
 	out := make([][]span, len(code))
-	inside := "" // what ends the string or comment we are in
+	inside := ""
 	var insideSt style
 	for i, l := range code {
 		out[i], inside, insideSt = g.line(l, inside, insideSt, name, t)
@@ -123,7 +118,6 @@ func (g *grammar) line(l, inside string, insideSt style, name string, t *theme) 
 		out.add(l[:j+len(inside)], insideSt)
 		i, inside = j+len(inside), ""
 	}
-	// "key: value" and "key = value"
 	if name == "data" || name == "css" {
 		trim := strings.TrimLeft(l[i:], " \t-")
 		lead := len(l) - i - len(trim)
@@ -196,7 +190,7 @@ func (g *grammar) line(l, inside string, insideSt style, name string, t *theme) 
 					out.add(rest, quoted)
 					return out.spans, "`", quoted
 				}
-				if c == '\'' { // an apostrophe, or a lifetime
+				if c == '\'' {
 					out.add("'", base)
 					i++
 					continue
@@ -277,7 +271,6 @@ func diffLines(code []string, t *theme) [][]span {
 	return out
 }
 
-// markdownLines colors Markdown source lightly, for the source view.
 func markdownLines(code []string, t *theme) [][]span {
 	out := make([][]span, len(code))
 	fenced := false
@@ -344,7 +337,6 @@ func markdownLines(code []string, t *theme) [][]span {
 	return out
 }
 
-// marker returns the length of a list marker at the start of s.
 func marker(s string) int {
 	if len(s) > 1 && strings.IndexByte("-*+", s[0]) >= 0 && s[1] == ' ' {
 		return 2

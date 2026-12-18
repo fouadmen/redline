@@ -10,23 +10,19 @@ import (
 	"time"
 )
 
-// DocInfo describes a Markdown file for a list to choose from.
 type DocInfo struct {
 	Path     string    `json:"path"`
-	Name     string    `json:"name"` // relative to the directory searched
+	Name     string    `json:"name"`
 	Mod      time.Time `json:"mod"`
 	Age      string    `json:"age"`
 	Open     int       `json:"open"`
 	Unsent   int       `json:"unsent"`
 	Approved bool      `json:"approved"`
-	Changed  bool      `json:"changed"` // since your last review, or since the last commit if you never reviewed it
+	Changed  bool      `json:"changed"`
 }
 
-// maxDocs bounds a search that starts somewhere huge, such as the home directory.
 const maxDocs = 2000
 
-// Docs lists the Markdown files under dir, newest first. Hidden directories
-// and installed dependencies are skipped.
 func Docs(dir string) []DocInfo {
 	dir = Canon(dir)
 	stop := time.Now().Add(3 * time.Second)
@@ -38,7 +34,7 @@ func Docs(dir string) []DocInfo {
 	var out []DocInfo
 	filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
-			return nil // unreadable: skip it
+			return nil
 		}
 		name := e.Name()
 		if e.IsDir() {
@@ -64,22 +60,20 @@ func Docs(dir string) []DocInfo {
 	return out
 }
 
-// gitChanged returns the files under dir that differ from the last commit.
 func gitChanged(dir string) map[string]bool {
 	out, err := exec.Command("git", "-C", dir, "status", "--porcelain", "-z", "--untracked-files=all", "--no-renames", ".").Output()
 	if err != nil {
-		return nil // not a repository
+		return nil
 	}
 	changed := map[string]bool{}
 	for _, l := range strings.Split(string(out), "\x00") {
-		if len(l) > 3 { // two letters of status, a space, the path from the root
+		if len(l) > 3 {
 			changed[filepath.Join(Root(dir), l[3:])] = true
 		}
 	}
 	return changed
 }
 
-// Pending lists every file with open comments, wherever it is.
 func Pending() []DocInfo {
 	home, _ := os.UserHomeDir()
 	var out []DocInfo
@@ -111,7 +105,6 @@ func info(path string, r *Review) (DocInfo, bool) {
 	return d, true
 }
 
-// Age describes how long ago something happened, such as "5m".
 func Age(t time.Time) string {
 	switch d := time.Since(t); {
 	case d < time.Minute:

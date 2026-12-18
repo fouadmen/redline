@@ -7,16 +7,22 @@ import (
 	"github.com/rivo/uniseg"
 )
 
-// Op is a run of a diff. Kind is '=', '-' or '+'.
+type OpKind byte
+
+const (
+	Unchanged OpKind = '='
+	Added     OpKind = '+'
+	Removed   OpKind = '-'
+)
+
 type Op struct {
-	Kind byte
+	Kind OpKind
 	Text []string
 }
 
-// diffOps compares two lists by their longest common subsequence.
 func diffOps(a, b []string) []Op {
 	var ops []Op
-	add := func(kind byte, text ...string) {
+	add := func(kind OpKind, text ...string) {
 		if len(text) == 0 {
 			return
 		}
@@ -34,13 +40,11 @@ func diffOps(a, b []string) []Op {
 	for suf < len(a)-pre && suf < len(b)-pre && a[len(a)-1-suf] == b[len(b)-1-suf] {
 		suf++
 	}
-	add('=', a[:pre]...)
+	add(Unchanged, a[:pre]...)
 	x, y := a[pre:len(a)-suf], b[pre:len(b)-suf]
-	// ponytail: quadratic table, so a huge rewrite shows as one replacement.
-	// Use Myers' algorithm if that ever matters.
 	if len(x)*len(y) > 16_000_000 {
-		add('-', x...)
-		add('+', y...)
+		add(Removed, x...)
+		add(Added, y...)
 	} else {
 		w := len(y) + 1
 		lcs := make([]int32, (len(x)+1)*w)
@@ -57,43 +61,41 @@ func diffOps(a, b []string) []Op {
 		for i < len(x) || j < len(y) {
 			switch {
 			case i < len(x) && j < len(y) && x[i] == y[j]:
-				add('=', x[i])
+				add(Unchanged, x[i])
 				i++
 				j++
 			case j == len(y) || i < len(x) && lcs[(i+1)*w+j] >= lcs[i*w+j+1]:
-				add('-', x[i])
+				add(Removed, x[i])
 				i++
 			default:
-				add('+', y[j])
+				add(Added, y[j])
 				j++
 			}
 		}
 	}
-	add('=', a[len(a)-suf:]...)
+	add(Unchanged, a[len(a)-suf:]...)
 	return ops
 }
 
-// Hunk is a place where the text changed. Lines Start to End are new. When
-// End is before Start, lines were only removed, right before Start.
 type Hunk struct {
 	Start, End int
 	Old, New   []string
 }
 
-// Touches reports whether the hunk changed something in lines start to end.
+func (h Hunk) DeletionOnly() bool { return h.End < h.Start }
+
 func (h Hunk) Touches(start, end int) bool {
-	if h.End < h.Start { // a removal shows on the line that follows it
+	if h.DeletionOnly() {
 		return start <= h.Start && h.Start <= end
 	}
 	return start <= h.End && h.Start <= end
 }
 
-// Hunks lists what changed between two versions of a file.
 func Hunks(old, new []string) []Hunk {
 	var out []Hunk
 	line, joined := 1, false
 	for _, op := range diffOps(old, new) {
-		if op.Kind == '=' {
+		if op.Kind == Unchanged {
 			line += len(op.Text)
 			joined = false
 			continue
@@ -103,7 +105,7 @@ func Hunks(old, new []string) []Hunk {
 			joined = true
 		}
 		h := &out[len(out)-1]
-		if op.Kind == '-' {
+		if op.Kind == Removed {
 			h.Old = append(h.Old, op.Text...)
 		} else {
 			h.New = append(h.New, op.Text...)
@@ -114,8 +116,6 @@ func Hunks(old, new []string) []Hunk {
 	return out
 }
 
-// words splits text into words, spaces and punctuation. Each CJK character is
-// a word of its own.
 func words(s string) []string {
 	var out []string
 	for state := -1; s != ""; {
@@ -126,42 +126,37 @@ func words(s string) []string {
 	return out
 }
 
-// WordDiff compares two texts word by word. Texts with little in common come
-// back as one removal and one addition, which reads better than confetti.
 func WordDiff(old, new string) []Op {
 	a, b := words(old), words(new)
 	if similar(a, b) < 0.4 {
 		var ops []Op
 		if old != "" {
-			ops = append(ops, Op{'-', []string{old}})
+			ops = append(ops, Op{Removed, []string{old}})
 		}
 		if new != "" {
-			ops = append(ops, Op{'+', []string{new}})
+			ops = append(ops, Op{Added, []string{new}})
 		}
 		return ops
 	}
 	ops := diffOps(a, b)
-	// Fold a lone space between two changes into them: "a b" to "c d" is one
-	// change, not two.
 	var out []Op
 	for i, op := range ops {
-		if op.Kind == '=' && i > 0 && i+1 < len(ops) && strings.TrimSpace(strings.Join(op.Text, "")) == "" && !strings.Contains(strings.Join(op.Text, ""), "\n") {
-			out = append(out, Op{'-', op.Text}, Op{'+', op.Text})
+		if op.Kind == Unchanged && i > 0 && i+1 < len(ops) && strings.TrimSpace(strings.Join(op.Text, "")) == "" && !strings.Contains(strings.Join(op.Text, ""), "\n") {
+			out = append(out, Op{Removed, op.Text}, Op{Added, op.Text})
 			continue
 		}
 		out = append(out, op)
 	}
-	// Put the removals of each change before its additions.
 	var res []Op
 	for i := 0; i < len(out); {
-		if out[i].Kind == '=' {
+		if out[i].Kind == Unchanged {
 			res = append(res, out[i])
 			i++
 			continue
 		}
-		del, ins := Op{Kind: '-'}, Op{Kind: '+'}
-		for ; i < len(out) && out[i].Kind != '='; i++ {
-			if out[i].Kind == '-' {
+		del, ins := Op{Kind: Removed}, Op{Kind: Added}
+		for ; i < len(out) && out[i].Kind != Unchanged; i++ {
+			if out[i].Kind == Removed {
 				del.Text = append(del.Text, out[i].Text...)
 			} else {
 				ins.Text = append(ins.Text, out[i].Text...)

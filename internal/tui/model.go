@@ -17,7 +17,6 @@ import (
 	"redline/internal/rex"
 )
 
-// cmd is work done in the background. What it returns runs on the model.
 type cmd func() after
 
 type after func(*model) cmd
@@ -30,44 +29,44 @@ const (
 	viewDiff
 )
 
-// item is one stop for the cursor: a piece of the document or a comment.
 type item struct {
 	unit
 	comment *review.Comment
 	changed bool
-	off     int  // its first row
-	x       int  // its first column, counted from the text
-	side    bool // it sits in the margin
+	off     int
+	x       int
+	side    bool
 }
 
-// section is a heading and the text up to the next heading.
 type section struct {
 	start, end int
 	title      string
 	level      int
 	read       bool
 	words      int
-	print      string // a fingerprint of the text, once somebody asked
+	print      string
 }
 
 type place struct {
 	path string
 	line int
-	top  int // the row that was at the top
+	top  int
 }
 
-type model struct {
-	out   io.Writer // for escape sequences that aren't part of the screen
-	files []string  // to step through with Tab
-	agent string    // the pane to send reviews to, if known
+const noSelection = -1
 
-	index   int // of indexOf among files
+type model struct {
+	out   io.Writer
+	files []string
+	agent string
+
+	index   int
 	indexOf string
-	asked   bool // an agent waits for this review
+	asked   bool
 
 	path                      string
 	src                       string
-	hash                      string // of src
+	hash                      string
 	doc                       *mdparse.Doc
 	rev                       *review.Review
 	hunks                     []review.Hunk
@@ -76,29 +75,28 @@ type model struct {
 	readSections, unreadWords int
 	docMod                    time.Time
 
-	w, h         int
-	scr          screen
-	look         look
-	t            *theme
-	cache        *cache
-	links        linkTable
-	view         viewMode
-	items        []item
-	marks        []int   // items with a comment or a change
-	reach        []int   // the lowest row of each item and all before it
-	cur, mark    int     // mark is the other end of a range, or -1
-	top, total   int     // first row shown, rows in all
-	from         float64 // where the view is on its way to top
-	rail, col    int     // columns where the outline and the text start
-	railW        int     // columns for the outline
-	page         int     // first column right of the tree and the outline
-	room, margin int     // columns for text, and for notes beside it
-	query        string
-	searchFrom   int // where the cursor was before searching
-	hideResolved bool
-	hideLint     bool
+	w, h                 int
+	scr                  screen
+	look                 look
+	t                    *theme
+	cache                *cache
+	links                linkTable
+	view                 viewMode
+	items                []item
+	marks                []int
+	maxBottomThroughItem []int
+	cur, selectionAnchor int
+	top, total           int
+	from                 float64
+	rail, col            int
+	railW                int
+	page                 int
+	room, margin         int
+	query                string
+	searchFrom           int
+	hideResolved         bool
+	hideLint             bool
 
-	// At most one of these is open.
 	edit    *editor
 	pick    *picker
 	confirm *confirm
@@ -112,21 +110,20 @@ type model struct {
 	back    []place
 	ahead   []place
 	blurred bool
-	unseen  bool // the file changed while the pane was out of focus
+	unseen  bool
 	status  string
 	quit    bool
-	program *program // to run in the foreground
-	jobs    []cmd    // to start once the screen is drawn
-	partial bool     // only the start of the file is in
+	program *program
+	jobs    []cmd
+	partial bool
 	parsed  *mdparse.Doc
 
-	tree      *tree // the folder on the left, once asked for
-	peeking   bool  // a file shows while you browse, and isn't opened yet
-	firstLook cmd   // keeps the file as you first saw it, once it is opened
+	tree            *tree
+	pendingBaseline cmd
 }
 
 func newModel(out io.Writer, files []string, agent string, w, h int) *model {
-	m := &model{out: out, files: files, agent: agent, mark: -1, cache: newCache(), look: loadLook(), t: themes[0]}
+	m := &model{out: out, files: files, agent: agent, selectionAnchor: noSelection, cache: newCache(), look: loadLook(), t: themes[0]}
 	m.scr.links = &m.links
 	m.scr.cursorX = -1
 	m.w, m.h = w, h
@@ -135,26 +132,56 @@ func newModel(out io.Writer, files []string, agent string, w, h int) *model {
 	return m
 }
 
-// Run opens the reviewer on the first file.
-func Run(files []string, agent string) error { return run(files, agent, "", nil) }
+func Run(files []string, agent string) error {
+	if len(files) == 0 {
+		return fmt.Errorf("no files to open")
+	}
+	t := newTerminal()
+	m := t.reviewer(files, agent)
+	if err := m.open(files[0], 0); err != nil {
+		return err
+	}
+	return m.run(t)
+}
 
-// Browse opens a folder: its files on the left, and the first one beside them.
 func Browse(root string, docs []review.DocInfo, agent string) error {
+	if len(docs) == 0 {
+		return fmt.Errorf("no files to open")
+	}
 	files := make([]string, len(docs))
 	for i, d := range docs {
 		files[i] = d.Path
 	}
-	return run(files, agent, root, docs)
-}
-
-func run(files []string, agent, root string, docs []review.DocInfo) error {
-	debug.SetGCPercent(400) // memory is cheap, a pause while scrolling isn't
 	t := newTerminal()
-	w, h := t.size()
-	m := newModel(t.out, files, agent, w, h)
+	m := t.reviewer(files, agent)
 	if err := m.openFolder(root, docs); err != nil {
 		return err
 	}
+	return m.run(t)
+}
+
+func (t *terminal) reviewer(files []string, agent string) *model {
+	debug.SetGCPercent(400)
+	w, h := t.size()
+	return newModel(t.out, files, agent, w, h)
+}
+
+func RunStdin() error {
+	tty, err := os.Open("/dev/tty")
+	if err != nil {
+		return err
+	}
+	defer tty.Close()
+	t := newTerminal()
+	t.in = tty
+	m := t.reviewer(nil, "")
+	if err := m.readStdin(os.Stdin); err != nil {
+		return err
+	}
+	return m.run(t)
+}
+
+func (m *model) run(t *terminal) error {
 	if err := t.start(); err != nil {
 		return err
 	}
@@ -164,10 +191,10 @@ func run(files []string, agent, root string, docs []review.DocInfo) error {
 			fmt.Fprint(t.out, rex.Status("clear", "", "", ""))
 		}
 	}()
-	m.draw() // before anything else, so it's there at once
-	m.asked = review.Asked(m.path)
+	m.draw()
+	m.asked = m.path != "" && review.Asked(m.path)
 	m.report()
-	if m.look.Theme == "" { // pick one that suits the terminal
+	if m.look.Theme == "" {
 		fmt.Fprint(t.out, askColor)
 	}
 	t.listen()
@@ -175,7 +202,14 @@ func run(files []string, agent, root string, docs []review.DocInfo) error {
 	return nil
 }
 
-// loop runs until you quit. It draws as soon as an event is handled.
+func (m *model) readStdin(in io.Reader) error {
+	src, err := io.ReadAll(in)
+	if err != nil {
+		return err
+	}
+	return m.take(string(src), &review.Review{Next: 1})
+}
+
 func (m *model) loop(t *terminal) {
 	done := make(chan after, 8)
 	start := func(c cmd) {
@@ -190,8 +224,12 @@ func (m *model) loop(t *terminal) {
 		m.jobs = nil
 	}
 	work()
-	poll := time.NewTicker(400 * time.Millisecond)
-	defer poll.Stop()
+	var poll <-chan time.Time
+	if m.path != "" {
+		ticker := time.NewTicker(400 * time.Millisecond)
+		defer ticker.Stop()
+		poll = ticker.C
+	}
 	var frames <-chan time.Time
 	handle := func(e event) {
 		if e.size {
@@ -204,7 +242,7 @@ func (m *model) loop(t *terminal) {
 		select {
 		case e := <-t.events:
 			handle(e)
-			for more := true; more && !m.quit; { // take everything that is waiting, then draw once
+			for more := true; more && !m.quit; {
 				select {
 				case e := <-t.events:
 					handle(e)
@@ -212,15 +250,15 @@ func (m *model) loop(t *terminal) {
 					more = false
 				}
 			}
-			if m.moving() { // the first step comes with the key, not a frame later
+			if m.moving() {
 				m.glide()
 			}
 		case f := <-done:
 			if f != nil {
 				start(f(m))
 			}
-		case <-poll.C:
-			if m.tree != nil && m.tree.shown && !m.blurred { // new files appear
+		case <-poll:
+			if m.tree != nil && m.tree.shown && !m.blurred {
 				m.scan(4 * time.Second)
 			}
 			m.refresh()
@@ -233,7 +271,7 @@ func (m *model) loop(t *terminal) {
 			m.program = nil
 			t.pause()
 			t.finish()
-			err := p.run()
+			err := p.run(t.in)
 			t.start()
 			t.read()
 			m.resize(t.size())
@@ -248,7 +286,6 @@ func (m *model) loop(t *terminal) {
 	}
 }
 
-// draw brings the screen up to date.
 func (m *model) draw() {
 	m.paint()
 	if b := m.scr.flush(); b != nil {
@@ -258,27 +295,23 @@ func (m *model) draw() {
 
 func (m *model) resize(w, h int) {
 	if w == m.w && h == m.h {
-		m.scr.shown = nil // something else may have drawn on the screen
+		m.scr.shown = nil
 		return
 	}
 	if m.zoom != nil && !m.zoom.art && w != m.w {
 		m.zoom.lay(max(w-2, 1))
 	}
-	mark := m.mark
 	m.w, m.h, m.helpTop = w, h, 0
 	m.scr.resize(w, h)
-	m.layout()
+	m.reflowSelection()
 	if m.tree != nil {
 		m.tree.follow(m.treeRows())
 	}
 	if it := m.current(); it != nil && (it.off >= m.top+m.bodyHeight() || it.off+len(it.lines) <= m.top) {
 		m.show(m.cur)
 	}
-	m.mark = mark // resizing only changes the wrapping
 	m.from = float64(m.top)
 }
-
-// Moving goes fast at first and then settles, in about a tenth of a second.
 
 func (m *model) moving() bool { return m.shownTop() != m.top }
 
@@ -293,7 +326,6 @@ func (m *model) glide() {
 	}
 }
 
-// settle starts the way to a new place. A long jump only shows its end.
 func (m *model) settle() {
 	far := float64(m.bodyHeight())
 	if !m.look.Motion {
@@ -305,8 +337,22 @@ func (m *model) settle() {
 	}
 }
 
-// open shows a file at a line. Line 0 is the first unread section.
 func (m *model) open(path string, line int) error {
+	if err := m.previewFile(path, line); err != nil {
+		return err
+	}
+	m.queueBaseline()
+	return nil
+}
+
+func (m *model) queueBaseline() {
+	if m.pendingBaseline != nil {
+		m.jobs = append(m.jobs, m.pendingBaseline)
+		m.pendingBaseline = nil
+	}
+}
+
+func (m *model) previewFile(path string, line int) error {
 	path = review.Canon(path)
 	docMod := review.ModTime(path)
 	src, err := os.ReadFile(path)
@@ -317,10 +363,10 @@ func (m *model) open(path string, line int) error {
 	if err != nil {
 		return err
 	}
-	m.firstLook = nil
-	if rev.Baseline == nil { // the first look is what later edits are compared with
+	m.pendingBaseline = nil
+	if rev.Baseline == nil {
 		first := string(src)
-		look := func() after {
+		m.pendingBaseline = func() after {
 			_, err := review.Update(path, func(r *review.Review) error {
 				if r.Baseline == nil {
 					r.Baseline = &first
@@ -329,16 +375,11 @@ func (m *model) open(path string, line int) error {
 			})
 			return func(m *model) cmd { m.try(err); return nil }
 		}
-		if m.peeking { // passing over a file in the tree isn't a look
-			m.firstLook = look
-		} else {
-			m.jobs = append(m.jobs, look)
-		}
 	}
 	m.path, m.view, m.query, m.docMod, m.asked = path, viewRead, "", docMod, false
 	m.items, m.cur, m.top, m.from = nil, 0, 0, 0
 	m.lint = nil
-	if line == 0 && len(rev.Read) == 0 && m.preview(string(src), rev) {
+	if line == 0 && len(rev.Read) == 0 && m.previewLargeDocument(string(src), rev) {
 		return nil
 	}
 	if err := m.take(string(src), rev); err != nil {
@@ -355,7 +396,6 @@ func (m *model) open(path string, line int) error {
 	return nil
 }
 
-// whole takes in the rest of a file that shows only its start.
 func (m *model) whole() {
 	at, top := m.cur, m.top
 	m.partial = false
@@ -364,12 +404,9 @@ func (m *model) whole() {
 	m.clamp()
 }
 
-// previewLines is enough to fill any screen.
 const previewLines = 400
 
-// preview shows the start of a very long file at once, and takes in the rest
-// right after. It reports false for files where that isn't worth it.
-func (m *model) preview(src string, rev *review.Review) bool {
+func (m *model) previewLargeDocument(src string, rev *review.Review) bool {
 	cut := 0
 	for range previewLines {
 		n := strings.IndexByte(src[cut:], '\n')
@@ -381,7 +418,6 @@ func (m *model) preview(src string, rev *review.Review) bool {
 	if strings.Count(src[cut:], "\n") < 2*previewLines {
 		return false
 	}
-	// Comments come with the whole file: where they belong depends on all of it.
 	m.src, m.doc, m.rev = src[:cut], mdparse.Parse(src[:cut]), &review.Review{Path: rev.Path}
 	m.hash, m.hunks, m.sections = "", nil, sections(m.doc)
 	m.partial = true
@@ -392,7 +428,7 @@ func (m *model) preview(src string, rev *review.Review) bool {
 	m.jobs = append(m.jobs, func() after {
 		doc := mdparse.Parse(src)
 		return func(m *model) cmd {
-			if !m.partial || m.path != rev.Path { // something else was opened meanwhile
+			if !m.partial || m.path != rev.Path {
 				return nil
 			}
 			m.parsed = doc
@@ -404,7 +440,6 @@ func (m *model) preview(src string, rev *review.Review) bool {
 	return true
 }
 
-// load reads the file and its review again.
 func (m *model) load() error {
 	docMod := review.ModTime(m.path)
 	src, err := os.ReadFile(m.path)
@@ -419,7 +454,6 @@ func (m *model) load() error {
 	return m.take(string(src), rev)
 }
 
-// take shows a version of the file with its review.
 func (m *model) take(src string, rev *review.Review) error {
 	var err error
 	doc := m.parsed
@@ -432,14 +466,12 @@ func (m *model) take(src string, rev *review.Review) error {
 			return err
 		}
 	}
-	// Stay on the same text, even if lines were added above it.
 	if it := m.current(); it != nil && it.comment == nil {
 		if at, _, ok := review.Locate(doc, it.start, it.end, m.text(it.start, it.end)); ok {
 			it.start = at
 		}
 	}
 	m.src, m.hash, m.doc = src, review.Hash(src), doc
-	// Checking links reads other files. Show the text first.
 	path := m.path
 	m.jobs = append(m.jobs, func() after {
 		lint := review.Lint(path, doc)
@@ -456,7 +488,6 @@ func (m *model) take(src string, rev *review.Review) error {
 	return nil
 }
 
-// adopt shows a new version of the review.
 func (m *model) adopt(rev *review.Review) {
 	m.rev = rev
 	m.readProgress()
@@ -470,8 +501,15 @@ func (m *model) adopt(rev *review.Review) {
 	m.layout()
 }
 
-// change edits the stored review and shows the result.
 func (m *model) change(fn func(*review.Review) error) bool {
+	if m.path == "" {
+		if err := fn(m.rev); err != nil {
+			m.fail(err)
+			return false
+		}
+		m.adopt(m.rev)
+		return true
+	}
 	rev, err := review.Update(m.path, func(r *review.Review) error {
 		r.Sync(m.doc)
 		return fn(r)
@@ -490,11 +528,10 @@ func (m *model) say(format string, args ...any) {
 }
 func (m *model) fail(err error) { m.msg, m.msgErr = err.Error(), true }
 
-// refresh reloads what changed on disk.
 func (m *model) refresh() {
 	docMod, revMod := review.ModTime(m.path), review.ModTime(review.File(m.path))
 	if m.partial {
-		return // the whole file is on its way
+		return
 	}
 	if docMod.IsZero() {
 		if !m.docMod.IsZero() {
@@ -509,7 +546,7 @@ func (m *model) refresh() {
 	}
 	before, src := m.rev, m.src
 	if err := m.load(); err != nil {
-		m.docMod, m.rev.Mod = docMod, revMod // don't report the same problem twice a second
+		m.docMod, m.rev.Mod = docMod, revMod
 		m.fail(err)
 		return
 	}
@@ -544,10 +581,8 @@ func count(n int, word string) string {
 	return fmt.Sprintf("%d %s", n, word)
 }
 
-// report tells Rex what is going on here. "done" makes Rex mark the tab, so a
-// reviewer in the background can say that the agent has answered.
 func (m *model) report() {
-	if !rex.Inside() {
+	if m.path == "" || !rex.Inside() {
 		return
 	}
 	state, msg := "idle", "Reviewing "+filepath.Base(m.path)
@@ -602,7 +637,6 @@ func sections(d *mdparse.Doc) []section {
 	return out
 }
 
-// fingerprint identifies the text of section i, so that an edit makes it unread.
 func (m *model) fingerprint(i int) string {
 	s := &m.sections[i]
 	if s.print == "" {
@@ -620,7 +654,6 @@ func (m *model) firstUnread() int {
 	return -1
 }
 
-// Reading progress only changes when the document or its review changes.
 func (m *model) readProgress() {
 	known := make(map[string]bool, len(m.rev.Read))
 	for _, fingerprint := range m.rev.Read {
@@ -640,7 +673,6 @@ func (m *model) readProgress() {
 
 func (m *model) isRead(i int) bool { return m.sections[i].read }
 
-// sectionAt returns the index of the section a line is in, or -1.
 func (m *model) sectionAt(line int) int {
 	i, found := slices.BinarySearchFunc(m.sections, line, func(s section, n int) int { return s.start - n })
 	if found {
@@ -649,18 +681,12 @@ func (m *model) sectionAt(line int) int {
 	return i - 1
 }
 
-// Rows above the text, and below it.
 const headRows, footRows = 2, 1
 
-// The tree and the outline keep their own columns, like any sidebar, so what
-// a document holds never moves or hides them. Whether the outline shows
-// depends on the pane alone. Prose is centered on the pane when that clears
-// them, and right beside them otherwise. Notes take the right gutter.
 func (m *model) arrange() {
 	const railMin, gap = 20, 3
 	left := m.dockW()
 	m.page, m.rail, m.margin = left, -1, 0
-	// It shows when the prose beside it keeps its full measure, gutters included.
 	if railW := min(max((m.w-left)/8, railMin), 32); m.view == viewRead && len(m.sections) > 2 && m.w-left-1-railW-gap >= minProse+12 {
 		m.rail, m.railW = left+1, railW
 		m.page = m.rail + m.railW + gap
@@ -679,11 +705,16 @@ func (m *model) arrange() {
 }
 
 func (m *model) newRenderer() *renderer {
-	wide := m.w - m.page - 6 // reserve the selection bar and the scroll map
+	wide := m.w - m.page - 6
 	return &renderer{doc: m.doc, t: m.t, room: m.room, wide: max(wide, m.room), query: strings.ToLower(m.query), links: &m.links, cache: m.cache}
 }
 
-// layout places everything again and keeps the cursor where it was.
+func (m *model) reflowSelection() {
+	anchor := m.selectionAnchor
+	m.layout()
+	m.selectionAnchor = anchor
+}
+
 func (m *model) layout() {
 	if m.doc == nil {
 		return
@@ -709,7 +740,6 @@ func (m *model) layout() {
 		units = []unit{{start: 1, end: 1, block: -1, lines: []line{l}, w: l.w}}
 	}
 
-	// A comment shows with the last unit that starts at or before its end.
 	last := func(at int) int {
 		i, _ := slices.BinarySearchFunc(units, at+1, func(u unit, n int) int { return u.start - n })
 		return max(i-1, 0)
@@ -724,7 +754,7 @@ func (m *model) layout() {
 	if !m.hideLint {
 		for _, f := range m.lint {
 			u := &units[last(f.Line)]
-			u.lines = slices.Clip(u.lines) // the rest is shared with the cache
+			u.lines = slices.Clip(u.lines)
 			u.lines = append(u.lines, r.wrapper().wrap([]span{{"⚠ " + f.Msg, style{fg: m.t.amber, attr: italic}}}, fixed(r.room))...)
 		}
 	}
@@ -741,8 +771,6 @@ func (m *model) layout() {
 			it.x = (m.room - u.w) / 2
 		}
 		if u.w > m.room {
-			// Center wide blocks on the prose, inside the page. Finish any
-			// preceding margin note before using its columns.
 			it.x = max(min(it.x, m.w-3-u.w-m.col), m.page+3-m.col)
 			row = max(row, noteRow-u.gap)
 		}
@@ -777,22 +805,20 @@ func (m *model) layout() {
 		}
 	}
 	m.items = items
-	m.marks, m.reach = m.marks[:0], m.reach[:0]
-	low := 0
+	m.marks, m.maxBottomThroughItem = m.marks[:0], m.maxBottomThroughItem[:0]
+	maxBottom := 0
 	for i := range items {
 		it := &items[i]
-		low = max(low, it.off+len(it.lines))
-		m.reach = append(m.reach, low)
+		maxBottom = max(maxBottom, it.off+len(it.lines))
+		m.maxBottomThroughItem = append(m.maxBottomThroughItem, maxBottom)
 		if it.changed || it.comment != nil && !it.comment.Resolved {
 			m.marks = append(m.marks, i)
 		}
 	}
 	m.total = max(row, noteRow-1)
-	m.mark = -1
+	m.selectionAnchor = noSelection
 	if old != nil {
 		m.cur = m.find(old)
-		// Partway down a long paragraph, keep the same fraction in view
-		// as its words rewrap.
 		if screenRow < 0 && -screenRow < len(old.lines) {
 			screenRow = screenRow * len(m.items[m.cur].lines) / max(len(old.lines), 1)
 		}
@@ -804,7 +830,6 @@ func (m *model) layout() {
 	m.clamp()
 }
 
-// find returns the item closest to one from an earlier layout.
 func (m *model) find(old *item) int {
 	at := 0
 	for i, it := range m.items {
@@ -825,7 +850,6 @@ func (m *model) current() *item {
 	return &m.items[m.cur]
 }
 
-// bodyHeight is the number of rows for the document.
 func (m *model) bodyHeight() int {
 	h := m.h - headRows - footRows
 	if m.edit != nil {
@@ -835,12 +859,10 @@ func (m *model) bodyHeight() int {
 }
 
 func (m *model) clamp() {
-	// Leave a little air below the end.
 	m.top = max(min(m.top, m.total+1-m.bodyHeight()), 0)
 	m.settle()
 }
 
-// show scrolls until item i is visible. A tall item shows its top.
 func (m *model) show(i int) {
 	it, h := m.items[i], m.bodyHeight()
 	if bottom := it.off + len(it.lines); bottom > m.top+h {
@@ -850,7 +872,6 @@ func (m *model) show(i int) {
 	m.clamp()
 }
 
-// selectItem moves the cursor. With jump, the item goes to the top.
 func (m *model) selectItem(i int, jump bool) {
 	m.cur = min(max(i, 0), len(m.items)-1)
 	if jump {
@@ -860,7 +881,6 @@ func (m *model) selectItem(i int, jump bool) {
 	m.show(m.cur)
 }
 
-// step moves one item, but first scrolls through an item taller than the pane.
 func (m *model) step(dir int) {
 	it, h := m.current(), m.bodyHeight()
 	bottom := it.off + len(it.lines)
@@ -877,7 +897,6 @@ func (m *model) step(dir int) {
 	m.selectItem(m.cur+dir, false)
 }
 
-// scroll moves the view and brings the cursor along if it would be left behind.
 func (m *model) scroll(rows int) {
 	m.top += rows
 	m.clamp()
@@ -890,7 +909,6 @@ func (m *model) scroll(rows int) {
 	}
 }
 
-// jump selects the next item that matches, going around at the end.
 func (m *model) jump(dir int, what string, match func(*item) bool) {
 	n := len(m.items)
 	for k := 1; k <= n; k++ {
@@ -917,12 +935,15 @@ func (m *model) gotoLine(line int) {
 	m.selectItem(at, true)
 }
 
-// selected returns the source lines under the cursor, or under the range.
-func (m *model) selected() (start, end int) {
-	a, b := m.cur, m.cur
-	if m.mark >= 0 {
-		a, b = min(m.cur, m.mark), max(m.cur, m.mark)
+func (m *model) selectedItems() (int, int) {
+	if m.selectionAnchor == noSelection {
+		return m.cur, m.cur
 	}
+	return min(m.cur, m.selectionAnchor), max(m.cur, m.selectionAnchor)
+}
+
+func (m *model) selected() (start, end int) {
+	a, b := m.selectedItems()
 	start, end = len(m.doc.Lines)+1, 0
 	for _, it := range m.items[a : b+1] {
 		start, end = min(start, it.start), max(end, it.end)

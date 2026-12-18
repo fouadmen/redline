@@ -7,15 +7,12 @@ import (
 	"github.com/rivo/uniseg"
 )
 
-// wrapper breaks text into lines.
 type wrapper struct {
-	query string // lowercase, marked where it occurs
+	query string
 	mark  func(style) style
-	plain strings.Builder // the text seen so far, lowercase, for search
+	plain strings.Builder
 }
 
-// wrap breaks pieces into lines. room says how wide each line may be. A "\n"
-// ends a line.
 func (r *wrapper) wrap(ps []span, room func(int) int) []line {
 	var sb strings.Builder
 	ends := make([]int, len(ps))
@@ -25,10 +22,10 @@ func (r *wrapper) wrap(ps []span, room func(int) int) []line {
 	}
 	text := sb.String()
 	low := strings.ToLower(text)
-	r.plain.WriteString(strings.ReplaceAll(low, pad, ""))
+	r.plain.WriteString(strings.ReplaceAll(low, string(inlineCodePadding), ""))
 	r.plain.WriteByte('\n')
 	var hits [][2]int
-	if r.query != "" && len(low) == len(text) { // lowercasing can change the length of rare letters
+	if r.query != "" && len(low) == len(text) {
 		for at := 0; ; {
 			i := strings.Index(low[at:], r.query)
 			if i < 0 {
@@ -41,7 +38,7 @@ func (r *wrapper) wrap(ps []span, room func(int) int) []line {
 
 	var lines []line
 	run, hit := 0, 0
-	emit := func(a, b int) { // text[a:b] becomes a line
+	emit := func(a, b int) {
 		var l line
 		for run < len(ends) && ends[run] <= a {
 			run++
@@ -66,10 +63,9 @@ func (r *wrapper) wrap(ps []span, room func(int) int) []line {
 		lines = append(lines, l)
 	}
 
-	from, pos, used := 0, 0, 0 // line start, position, columns used
+	from, pos, used := 0, 0, 0
 	flush := func(to int) {
 		emit(from, from+len(strings.TrimRight(text[from:to], " \n")))
-		// A style may go on in the next line.
 		run, _ = slices.BinarySearch(ends, to+1)
 		run = min(run, max(len(ends)-1, 0))
 		from, used = to, 0
@@ -84,7 +80,7 @@ func (r *wrapper) wrap(ps []span, room func(int) int) []line {
 			w = max(room(len(lines)), 1)
 		}
 		spaces := len(strings.TrimRight(seg, "\n")) - len(core)
-		if cw > w { // too long for any line: break it anywhere
+		if cw > w {
 			for c := core; c != ""; {
 				g, gw := first(c)
 				if used+gw > w && used > 0 {
@@ -107,8 +103,6 @@ func (r *wrapper) wrap(ps []span, room func(int) int) []line {
 	return lines
 }
 
-// breaker returns the piece of text from a position to the next place where a
-// line may end.
 func breaker(text string) func(int) string {
 	ascii := true
 	for i := 0; i < len(text); i++ {
@@ -117,7 +111,7 @@ func breaker(text string) func(int) string {
 			break
 		}
 	}
-	if ascii { // the common case, without the full Unicode rules
+	if ascii {
 		return func(at int) string {
 			i := at
 			for i < len(text) {

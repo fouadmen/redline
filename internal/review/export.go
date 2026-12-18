@@ -9,13 +9,11 @@ import (
 	"strings"
 )
 
-// Decided reports whether you approved this text, or asked to change it.
 func (r *Review) Decided(text string) bool {
 	h := Hash(text)
 	return r.Approved == h || r.Rejected == h
 }
 
-// Verdict sums a review up in a few words. text is the file as it is now.
 func (r *Review) Verdict(text string) string {
 	open := r.Open()
 	if r.Approved == Hash(text) {
@@ -38,7 +36,6 @@ func (r *Review) Verdict(text string) string {
 	return "no open comments"
 }
 
-// Count describes a set of comments, such as "3 comments (1 blocker, 2 nits)".
 func Count(cs []*Comment) string {
 	if len(cs) == 0 {
 		return "no comments"
@@ -65,8 +62,6 @@ func plural(n int, word string) string {
 	return fmt.Sprintf("%d %s", n, word)
 }
 
-// Save writes the open comments beside the document and returns the new file.
-// It never replaces an earlier one.
 func (r *Review) Save(text string) (string, error) {
 	base := strings.TrimSuffix(r.Path, filepath.Ext(r.Path)) + ".review"
 	for n := 1; ; n++ {
@@ -86,10 +81,8 @@ func (r *Review) Save(text string) (string, error) {
 	}
 }
 
-// maxQuote is how many lines of the document a comment repeats.
 const maxQuote = 8
 
-// Export writes comments as Markdown that a person or an agent can act on.
 func (r *Review) Export(text, note string, cs []*Comment) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Review: %s\n\nFile: %s\n%s\n", r.Verdict(text), r.Path, Count(cs))

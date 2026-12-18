@@ -1,6 +1,3 @@
--- Finds coding agents in Rex terminals, and sends text to one.
--- Run by the redline binary with "rex do". rex.args.to names the block to
--- send rex.args.text to. Without it, the script returns the list of agents.
 local T = "com.superlogical.terminal"
 
 local known = {}
@@ -8,8 +5,6 @@ for name in ("claude claude-code codex opencode agy antigravity gemini cursor-ag
   known[name] = true
 end
 
--- The agent in a terminal, or nil. A shell must never count as one: text sent
--- to a shell would run.
 local function agent(session_id, block_id)
   local at = { session_id = session_id, block_id = block_id }
   local proc = rex.block.call(T, "process", at)
@@ -66,7 +61,7 @@ end
 local _, err = rex.call("block.event", { session_id = args.session, block_id = args.to,
   event = { type = "paste", payload = { text = args.text } } })
 if err then return { error = err } end
-rex.sleep(0.4) -- let the agent take the paste in before Enter
+rex.sleep(0.4)
 _, err = rex.block.call(T, "write", { session_id = args.session, block_id = args.to, data = "\r" })
 if err then return { error = err } end
 return { agents = { a } }

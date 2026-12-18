@@ -1,4 +1,3 @@
-// Package tui is the interactive reviewer.
 package tui
 
 import (
@@ -17,41 +16,37 @@ import (
 )
 
 const (
-	minProse = 72
-	maxProse = 92
-	minRoom  = 16
-	pad      = "\x1f" // a space that belongs to the word next to it
+	minProse          = 72
+	maxProse          = 92
+	minRoom           = 16
+	inlineCodePadding = '\x1f'
 )
 
-// proseWidth adds one column of text for every four extra pane columns.
 func proseWidth(pane int) int { return min(minProse+max(pane-80, 0)/4, maxProse) }
 
-// unit is the smallest thing that can be selected: a block, a table row, or a
-// line of source.
 type unit struct {
 	start, end int
-	block      int // index into doc.Blocks, or -1
+	block      int
 	lines      []line
-	w          int    // columns it takes
-	plain      string // lowercase text, for search
+	w          int
+	plain      string
 	links      []mdparse.Link
-	gap        int    // blank rows above
-	diagram    string // the source of a drawing, to open it on its own
-	art        bool   // the drawing is ASCII
+	gap        int
+	diagram    string
+	art        bool
 	centered   bool
 }
 
 type renderer struct {
 	doc   *mdparse.Doc
 	t     *theme
-	room  int // columns for prose
-	wide  int // columns for tables, code and drawings
+	room  int
+	wide  int
 	query string
 	links *linkTable
 	cache *cache
 }
 
-// linkTable numbers links, so a style can hold one.
 type linkTable struct {
 	mu   sync.Mutex
 	at   map[string]uint16
@@ -90,8 +85,6 @@ func (l *linkTable) url(i uint16) string {
 	return ""
 }
 
-// cache keeps rendered blocks, by what they say and how they are shown. After
-// an edit only the changed blocks are rendered again.
 type cache struct {
 	seed maphash.Seed
 	m    map[uint64][]unit
@@ -113,13 +106,12 @@ func (r *renderer) key(b mdparse.Block, plain bool, refs uint64) uint64 {
 	if r.query != "" {
 		h.WriteString("?" + r.query)
 	}
-	if strings.Contains(b.Text, "]") || b.Kind == mdparse.KTable { // may name a reference
+	if strings.Contains(b.Text, "]") || b.Kind == mdparse.KTable {
 		fmt.Fprint(&h, refs)
 	}
 	return h.Sum64()
 }
 
-// units renders the document for reading.
 func (r *renderer) units() []unit {
 	if r.cache == nil {
 		r.cache = newCache()
@@ -129,8 +121,6 @@ func (r *renderer) units() []unit {
 	capital := r.capital()
 	keys := make([]uint64, len(bs))
 	var todo []int
-	// Reference definitions apply to the entire document. Hash them once per
-	// layout, even when hundreds of paragraphs link to the same definition.
 	var refs maphash.Hash
 	refs.SetSeed(r.cache.seed)
 	for _, b := range bs {
@@ -155,7 +145,7 @@ func (r *renderer) units() []unit {
 		for _, i := range todo {
 			work(i)
 		}
-	} else { // spread over the processors
+	} else {
 		var next atomic.Int64
 		var wg sync.WaitGroup
 		for range min(runtime.GOMAXPROCS(0), 12) {
@@ -182,14 +172,13 @@ func (r *renderer) units() []unit {
 	all := make([]unit, 0, total)
 	for i, us := range out {
 		at := len(all)
-		for _, u := range us { // stored relative to the block
+		for _, u := range us {
 			u.start, u.end, u.block = u.start+bs[i].Start, u.end+bs[i].Start, i
 			all = append(all, u)
 		}
 		if i > 0 {
 			b, prev := bs[i], bs[i-1]
 			g := &all[at].gap
-			// Keep tight lists tight. Everything else gets air.
 			if b.Start > prev.End+1 || len(b.Path) == 0 || len(prev.Path) == 0 || b.Kind != mdparse.KListItem {
 				*g = 1
 			}
@@ -201,8 +190,6 @@ func (r *renderer) units() []unit {
 	return all
 }
 
-// capital returns the paragraph that starts with a large letter: the first one
-// of some length.
 func (r *renderer) capital() int {
 	if r.t.plain || r.room < 50 {
 		return -1
@@ -233,7 +220,6 @@ func (r *renderer) wrapper() *wrapper {
 
 func fixed(w int) func(int) int { return func(int) int { return w } }
 
-// inline turns inline Markdown into pieces.
 func (r *renderer) inline(s string, base style) []span {
 	t := r.t
 	var out []span
@@ -269,7 +255,7 @@ func (r *renderer) inline(s string, base style) []span {
 			}
 			if !t.plain {
 				st.bg, st.attr = t.chip, st.attr&^under
-				text = pad + text + pad
+				text = string(inlineCodePadding) + text + string(inlineCodePadding)
 			}
 		case is(mdparse.SImage):
 			st, text = st.in(t.violet), "▣ "+text
@@ -281,8 +267,6 @@ func (r *renderer) inline(s string, base style) []span {
 	return out
 }
 
-// prefix draws the quote bars and list markers in front of a block's first
-// line and of its other lines.
 func (r *renderer) prefix(path []mdparse.Cont, bar color) (first, rest line) {
 	t := r.t
 	depth := 0
@@ -331,7 +315,6 @@ func (r *renderer) alert(kind string) (string, color) {
 	return "● Note", t.link
 }
 
-// block renders one block. Its units count lines from 0.
 func (r *renderer) block(b mdparse.Block, capital bool) []unit {
 	t := r.t
 	bar := t.violet.mix(t.ground, 0.25)
@@ -410,7 +393,6 @@ func (r *renderer) block(b mdparse.Block, capital bool) []unit {
 	return []unit{u}
 }
 
-// initialed sets a paragraph around its first letter, three lines tall.
 func (r *renderer) initialed(ps []span, room int, w *wrapper) []line {
 	c := ps[0].text[0]
 	whole := ps[0].text
@@ -422,7 +404,7 @@ func (r *renderer) initialed(ps []span, room int, w *wrapper) []line {
 		}
 		return room
 	})
-	if len(lines) < 3 { // too short to hold it
+	if len(lines) < 3 {
 		ps[0].text = whole
 		return w.wrap(ps, fixed(room))
 	}
@@ -441,8 +423,6 @@ func (r *renderer) heading(b mdparse.Block, text string, room int, w *wrapper) [
 	t := r.t
 	switch b.Level {
 	case 1, 2:
-		// Gold leaf: the color runs along the letters. Inline styles would
-		// fight with it, so headings keep only the words, unless one is a link.
 		plain := mdparse.PlainText(text, r.doc.Refs)
 		ps, linked := []span{{plain, style{fg: t.gold, attr: bold}}}, len(r.doc.BlockLinks(b)) > 0
 		if linked {
@@ -472,8 +452,6 @@ func (r *renderer) heading(b mdparse.Block, text string, room int, w *wrapper) [
 	return w.wrap(r.inline(text, style{fg: t.muted, attr: bold}), fixed(room))
 }
 
-// card puts lines on a panel with soft edges. Half rows above and below keep
-// the text off the rim.
 func (r *renderer) card(body []line, w int, label string) []line {
 	t := r.t
 	if t.plain {
@@ -545,12 +523,11 @@ func (r *renderer) code(code []string, lang string, room, wide int, w *wrapper) 
 
 var drawn = []string{"", "text", "txt", "ascii", "plain", "plaintext", "diagram", "art"}
 
-// drawing shows a code block as a picture, if it is one.
 func (r *renderer) drawing(b mdparse.Block, wide int) ([]line, string, bool, bool) {
 	src := strings.Join(b.Code, "\n")
 	lang := strings.ToLower(b.Lang)
 	if r.query != "" && strings.Contains(strings.ToLower(src), r.query) {
-		return nil, "", false, false // show the text, with the matches marked
+		return nil, "", false, false
 	}
 	if lang == "mermaid" {
 		c, err := diagram.Mermaid(src, wide)
@@ -572,14 +549,12 @@ func (r *renderer) drawing(b mdparse.Block, wide int) ([]line, string, bool, boo
 	return nil, "", false, false
 }
 
-// boxed tells a drawing from a listing, which stays on the left.
 func boxed(ls []line, indent int) bool {
 	return indent == 0 && slices.ContainsFunc(ls, func(l line) bool {
 		return slices.ContainsFunc(l.spans, func(s span) bool { return s.st.bg != 0 || strings.ContainsAny(s.text, "╮┐") })
 	})
 }
 
-// canvas colors a drawing. What doesn't fit fades out on the right.
 func (r *renderer) canvas(c *diagram.Canvas, wide int) []line {
 	out := make([]line, 0, c.H+1)
 	show := min(c.W, wide)
@@ -603,7 +578,7 @@ func (r *renderer) canvasRow(c *diagram.Canvas, y, from, to int) line {
 		}
 		switch {
 		case p.Cont:
-			if x == from { // its other half is out of view
+			if x == from {
 				l.add(" ", st)
 			}
 		case p.Ch == "":
@@ -614,7 +589,6 @@ func (r *renderer) canvasRow(c *diagram.Canvas, y, from, to int) line {
 			l.add(p.Ch, st)
 		}
 	}
-	// Trailing spaces without a background are nothing.
 	for n := len(l.spans); n > 0 && l.spans[n-1].st.bg == 0 && strings.TrimRight(l.spans[n-1].text, " ") == ""; n-- {
 		l.w -= len(l.spans[n-1].text)
 		l.spans = l.spans[:n-1]
@@ -622,23 +596,26 @@ func (r *renderer) canvasRow(c *diagram.Canvas, y, from, to int) line {
 	return l
 }
 
+func (t *theme) diagramHue(hue int8) color {
+	if hue <= 0 {
+		return t.muted
+	}
+	return t.hues[(int(hue)-1)%len(t.hues)]
+}
+
 func (r *renderer) cellStyle(p diagram.Cell) style {
 	t := r.t
-	hue := t.muted
-	if p.Hue > 0 {
-		hue = t.hues[(int(p.Hue)-1)%len(t.hues)]
-	}
+	hue := t.diagramHue(p.Hue)
 	own := color(0)
 	if p.Bg != 0 {
 		own = color(p.Bg)
-		// Keep the author's color, but at a strength that suits the theme.
 		hue = own.mix(t.bright, 0.35)
 	}
 	var st style
 	switch p.Role {
 	case diagram.Text:
 		st.fg = t.text
-		if p.Tint > 0 {
+		if p.HasNodeTint() {
 			st.fg = t.bright.mix(hue, 0.15)
 		}
 	case diagram.Strong:
@@ -663,24 +640,23 @@ func (r *renderer) cellStyle(p diagram.Cell) style {
 	}
 	if !t.plain {
 		switch {
-		case own != 0 && p.Tint > 0:
+		case own != 0 && p.HasNodeTint():
 			st.bg = t.ground.mix(own, 0.3)
-		case p.Tint > 0:
-			st.bg = t.ground.mix(t.hues[(int(p.Tint)-1)%len(t.hues)], 0.13)
-		case p.Tint < 0:
+		case p.HasNodeTint():
+			st.bg = t.ground.mix(t.diagramHue(p.Tint), 0.13)
+		case p.Tint == diagram.GroupTint:
 			st.bg = t.ground.mix(t.muted, 0.06)
 		}
 	}
 	return st
 }
 
-// table renders each row as a unit of its own, so a row can be commented on.
 func (r *renderer) table(b mdparse.Block, first, rest line, avail int) []unit {
 	t := r.t
 	rows := append([][]string{b.Header}, b.Rows...)
 	cols := 0
 	for _, row := range rows {
-		cols = max(cols, len(row)) // also show cells GitHub would drop
+		cols = max(cols, len(row))
 	}
 	cells := make([][][]span, len(rows))
 	ws := make([]int, cols)
@@ -706,13 +682,11 @@ func (r *renderer) table(b mdparse.Block, first, rest line, avail int) []unit {
 			}
 		}
 	}
-	// Every column has a space on both sides. Narrow the widest until it fits.
 	sum := 0
 	for c := range ws {
 		ws[c] = max(ws[c], 1)
 		sum += ws[c] + 2
 	}
-	// Give cells their natural widths while they fit in the document pane.
 	if sum > avail && cols*4 > avail {
 		return r.stackedTable(b, rows, cells, first, rest, avail)
 	}
@@ -788,8 +762,6 @@ func (r *renderer) table(b mdparse.Block, first, rest line, avail int) []unit {
 	return out
 }
 
-// When the pane cannot fit even a few characters per column, show the cells
-// vertically. Keep each source row selectable and each link attached to its text.
 func (r *renderer) stackedTable(b mdparse.Block, rows [][]string, cells [][][]span, first, rest line, avail int) []unit {
 	out := make([]unit, 0, len(rows))
 	for k, row := range rows {
@@ -825,7 +797,6 @@ func (r *renderer) stackedTable(b mdparse.Block, rows [][]string, cells [][][]sp
 	return out
 }
 
-// source shows the file as written, one unit per line.
 func (r *renderer) source() []unit {
 	out := make([]unit, 0, len(r.doc.Lines))
 	for i, ps := range highlight(r.doc.Lines, "markdown", r.t) {
@@ -850,10 +821,8 @@ func (r *renderer) sourceUnit(start, end int, label string, ps []span) unit {
 	return u
 }
 
-// context is how many unchanged lines the diff shows around a change.
 const context = 2
 
-// diff shows what changed, word by word, with a little context.
 func (r *renderer) diff(hunks []review.Hunk) []unit {
 	t := r.t
 	plain := style{fg: t.muted}
@@ -863,7 +832,7 @@ func (r *renderer) diff(hunks []review.Hunk) []unit {
 	}
 	var out []unit
 	at, total := 1, len(r.doc.Lines)
-	same := func(to int, after, before bool) { // unchanged lines up to, not including, to
+	same := func(to int, after, before bool) {
 		from := at
 		head, tail := from, to
 		if after {
@@ -872,7 +841,7 @@ func (r *renderer) diff(hunks []review.Hunk) []unit {
 		if before {
 			tail = max(to-context, head)
 		}
-		if tail-head == 1 { // a fold that hides one line saves nothing
+		if tail-head == 1 {
 			head = tail
 		}
 		for ; at < to; at++ {
@@ -893,17 +862,17 @@ func (r *renderer) diff(hunks []review.Hunk) []unit {
 		for _, op := range review.WordDiff(strings.Join(h.Old, "\n"), strings.Join(h.New, "\n")) {
 			st := r.base()
 			switch op.Kind {
-			case '+':
+			case review.Added:
 				st = ins
-			case '-':
+			case review.Removed:
 				st = del
 			}
 			text := strings.Join(op.Text, "")
-			if op.Kind == '-' && len(h.New) > 0 && strings.Trim(text, " ") == "" {
-				continue // only padding went away, as in a table
+			if op.Kind == review.Removed && !h.DeletionOnly() && strings.Trim(text, " ") == "" {
+				continue
 			}
-			if op.Kind == '-' && len(h.New) > 0 && text == strings.Join(h.Old, "\n") {
-				text += "\n" // a full rewrite: old text, then new text
+			if op.Kind == review.Removed && !h.DeletionOnly() && text == strings.Join(h.Old, "\n") {
+				text += "\n"
 			}
 			ps = append(ps, span{text, st})
 		}

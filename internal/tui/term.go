@@ -13,19 +13,22 @@ import (
 	"github.com/charmbracelet/x/term"
 )
 
-// The terminal, without a framework in between. A key is on screen as soon as
-// it is handled, instead of at the next tick of a frame clock.
+type terminalBackground uint8
 
-// event is something the terminal reports: a key, pasted text, the mouse, a
-// change of focus or size, or the answer to a question about its colors.
+const (
+	backgroundUnknown terminalBackground = iota
+	backgroundDark
+	backgroundLight
+)
+
 type event struct {
-	key   string // such as "a", "enter", "ctrl+d" or "shift+up"
-	paste string
-	mouse string // "press", "up" or "down"
-	x, y  int
-	focus string // "in" or "out"
-	size  bool
-	dark  string // "yes" or "no"
+	key        string
+	paste      string
+	mouse      string
+	x, y       int
+	focus      string
+	size       bool
+	background terminalBackground
 }
 
 type terminal struct {
@@ -53,7 +56,6 @@ func (t *terminal) size() (int, int) {
 	return w, h
 }
 
-// start takes over the screen. stop gives it back.
 func (t *terminal) start() error {
 	old, err := term.MakeRaw(t.in.Fd())
 	if err != nil {
@@ -72,8 +74,6 @@ func (t *terminal) finish() {
 	}
 }
 
-// listen reads the terminal until the program ends. pause stops it while
-// another program, such as an editor, has the terminal.
 func (t *terminal) listen() {
 	resized := make(chan os.Signal, 1)
 	signal.Notify(resized, syscall.SIGWINCH)
@@ -117,7 +117,6 @@ func (t *terminal) pause() {
 	}
 }
 
-// readable waits for input, and gives up when stop closes.
 func readable(f *os.File, stop chan struct{}) bool {
 	fd := int(f.Fd())
 	for {
@@ -130,7 +129,7 @@ func readable(f *os.File, stop chan struct{}) bool {
 		set.Bits[fd/32] |= 1 << (fd % 32)
 		ready, err := wait(fd, &set)
 		if err != nil && err != syscall.EINTR {
-			return true // let Read report it
+			return true
 		}
 		if ready {
 			return true
@@ -140,7 +139,6 @@ func readable(f *os.File, stop chan struct{}) bool {
 
 var pasteStart, pasteEnd = []byte("\x1b[200~"), []byte("\x1b[201~")
 
-// parse splits input into events. It returns what is still incomplete.
 func parse(b []byte) (evs []event, rest []byte) {
 	for len(b) > 0 {
 		if bytes.HasPrefix(b, pasteStart) {
@@ -203,12 +201,12 @@ func parseEscape(b []byte) (event, int) {
 	}
 	switch b[1] {
 	case '[':
-	case 'O': // keypad mode
+	case 'O':
 		if len(b) < 3 {
 			return event{}, 0
 		}
 		return event{key: finals[b[2]]}, 3
-	case ']', 'P', '_': // an answer
+	case ']', 'P', '_':
 		end, skip := bytes.Index(b, []byte("\x1b\\")), 2
 		if i := bytes.IndexByte(b, 7); i >= 0 && (end < 0 || i < end) {
 			end, skip = i, 1
@@ -219,10 +217,10 @@ func parseEscape(b []byte) (event, int) {
 			}
 			return event{}, 0
 		}
-		return event{dark: darkAnswer(string(b[2:end]))}, end + skip
+		return event{background: parseBackground(string(b[2:end]))}, end + skip
 	case 0x1b:
 		return event{key: "esc"}, 1
-	default: // alt and a key
+	default:
 		e, n := parseOne(b[1:])
 		if n == 0 || e.key == "" {
 			return event{}, n
@@ -315,23 +313,22 @@ func mouseEvent(args string, final byte) event {
 	return e
 }
 
-// darkAnswer reads "11;rgb:1e1e/1e1e/2e2e".
-func darkAnswer(s string) string {
+func parseBackground(s string) terminalBackground {
 	_, v, ok := strings.Cut(s, "11;rgb:")
 	if !ok {
-		return ""
+		return backgroundUnknown
 	}
 	sum := 0.0
 	for i, p := range strings.SplitN(v, "/", 3) {
 		n, err := strconv.ParseUint(p, 16, 32)
 		if err != nil || p == "" {
-			return ""
+			return backgroundUnknown
 		}
 		full := float64(uint64(1)<<(4*len(p)) - 1)
 		sum += float64(n) / full * []float64{0.299, 0.587, 0.114}[i]
 	}
 	if sum < 0.5 {
-		return "yes"
+		return backgroundDark
 	}
-	return "no"
+	return backgroundLight
 }

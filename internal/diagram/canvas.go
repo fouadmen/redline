@@ -1,6 +1,3 @@
-// Package diagram draws Mermaid and ASCII diagrams with box-drawing
-// characters. It says what each cell means, and leaves the colors to the
-// caller.
 package diagram
 
 import (
@@ -11,47 +8,48 @@ import (
 	"github.com/rivo/uniseg"
 )
 
-// Role is what a cell shows.
 type Role uint8
 
 const (
-	Blank      Role = iota
-	Text            // a label
-	Strong          // a title
-	Muted           // less important text, such as a type
-	Border          // the outline of a node
-	Line            // a connection
-	Arrow           // the end of a connection
-	Label           // text on a connection
-	Frame           // the outline of a group
-	FrameTitle      // a group's name
+	Blank Role = iota
+	Text
+	Strong
+	Muted
+	Border
+	Line
+	Arrow
+	Label
+	Frame
+	FrameTitle
 )
 
-// Cell is one column of one row.
 type Cell struct {
-	Ch     string // "" is empty
+	Ch     string
 	Role   Role
-	Hue    int8   // 0 is neutral, 1 to Hues a color of its own
-	Tint   int8   // background: 0 none, -1 a group, otherwise the hue of a node
-	Fg, Bg uint32 // the author's own colors as 0x1RRGGBB, or 0
-	Cont   bool   // the second half of a wide character
+	Hue    int8
+	Tint   int8
+	Fg, Bg uint32
+	Cont   bool
 }
 
-// Hues is how many distinct colors a diagram uses.
-const Hues = 6
+const (
+	Hues           = 6
+	GroupTint int8 = -1
+	NoTint    int8 = 0
+	RGBFlag        = 1 << 24
+)
 
-// Canvas is a grid of cells.
+func (c Cell) HasNodeTint() bool { return c.Tint > NoTint }
+
 type Canvas struct {
 	W, H  int
 	Cells []Cell
 	wires map[int][]wire
 }
 
-// wire is a piece of a line through a cell. Wires that come from the same
-// place, or go to the same place, join up where they meet. Others cross.
 type wire struct {
-	src, dst int   // dst is 0 on a stretch that isn't at its end yet
-	mask     uint8 // sides it touches
+	src, dst int
+	mask     uint8
 	kind     lineKind
 	hue      int8
 }
@@ -77,10 +75,8 @@ func newCanvas(w, h int) *Canvas {
 	return &Canvas{W: w, H: h, Cells: make([]Cell, w*h), wires: map[int][]wire{}}
 }
 
-// Row returns the cells of a row.
 func (c *Canvas) Row(y int) []Cell { return c.Cells[y*c.W : (y+1)*c.W] }
 
-// String is the diagram as plain text.
 func (c *Canvas) String() string {
 	var b strings.Builder
 	for y := range c.H {
@@ -111,7 +107,6 @@ func (c *Canvas) put(x, y int, ch string, role Role, hue int8) {
 	p.Ch, p.Role, p.Hue, p.Cont = ch, role, hue, false
 }
 
-// text writes a string and returns the columns it took. The background stays.
 func (c *Canvas) text(x, y int, s string, role Role, hue int8) int {
 	from := x
 	for state := -1; s != ""; {
@@ -149,9 +144,8 @@ func width(s string) int {
 	return len(s)
 }
 
-// box draws an outline with the given corners and sides.
 func (c *Canvas) box(x0, y0, x1, y1 int, glyphs string, role Role, hue int8) {
-	g := []rune(glyphs) // top left, top right, bottom left, bottom right, horizontal, vertical
+	g := []rune(glyphs)
 	for x := x0 + 1; x < x1; x++ {
 		c.put(x, y0, string(g[4]), role, hue)
 		c.put(x, y1, string(g[4]), role, hue)
@@ -166,7 +160,6 @@ func (c *Canvas) box(x0, y0, x1, y1 int, glyphs string, role Role, hue int8) {
 	c.put(x1, y1, string(g[3]), role, hue)
 }
 
-// line lays a wire along a row or a column.
 func (c *Canvas) line(x0, y0, x1, y1 int, w wire) {
 	dx, dy := sign(x1-x0), sign(y1-y0)
 	ahead, behind := east, west
@@ -198,7 +191,6 @@ func (c *Canvas) line(x0, y0, x1, y1 int, w wire) {
 
 func sign(n int) int { return min(max(n, -1), 1) }
 
-// touches reports whether a wire leaves cell x,y towards side.
 func (c *Canvas) touches(x, y int, side uint8) bool {
 	if x < 0 || y < 0 || x >= c.W || y >= c.H {
 		return false
@@ -211,10 +203,8 @@ func (c *Canvas) touches(x, y int, side uint8) bool {
 	return false
 }
 
-// settle turns the wires into characters.
 func (c *Canvas) settle() {
 	for i, ws := range c.wires {
-		// Join what belongs together.
 		var joined []wire
 		for len(ws) > 0 {
 			set := []wire{ws[0]}
@@ -237,7 +227,6 @@ func (c *Canvas) settle() {
 		}
 		w := joined[0]
 		if len(joined) > 1 {
-			// Where lines cross, the upright one runs on top.
 			all, upright := uint8(0), -1
 			for k, o := range joined {
 				all |= o.mask
@@ -277,7 +266,6 @@ func glyph(mask uint8, kind lineKind) string {
 	return string([]rune(set)[mask])
 }
 
-// maskOf is the reverse of glyph, for single and heavy lines.
 func maskOf(r rune) uint8 {
 	for _, set := range []string{thin, heavy, " ╵╶└╷│┌├╴┘─┴┐┤┬┼", " ║═╚║║╔╠═╝═╩╗╣╦╬"} {
 		for i, g := range []rune(set) {
@@ -295,11 +283,8 @@ func maskOf(r rune) uint8 {
 	return 0
 }
 
-// wrapText breaks a label into lines of at most w columns. A long name breaks
-// where its words meet, as in get|User|Name, and only if it is much too long.
 func wrapText(s string, w int) []string { return wrapName(s, w, 15) }
 
-// wrapName is wrapText with a say in how long a name may be.
 func wrapName(s string, w, hard int) []string {
 	var out []string
 	hard = max(w, hard)
@@ -344,7 +329,6 @@ func wrapName(s string, w, hard int) []string {
 	return out
 }
 
-// seam finds the last good place to break a name within w columns, or 0.
 func seam(word string, w int) int {
 	best, used := 0, 0
 	var prev rune
@@ -358,7 +342,7 @@ func seam(word string, w int) int {
 		used += width(string(r))
 		prev = r
 	}
-	if width(word[:best])*3 < w { // a tiny first line looks worse than a cut
+	if width(word[:best])*3 < w {
 		return 0
 	}
 	return best

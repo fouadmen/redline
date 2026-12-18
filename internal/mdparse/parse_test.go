@@ -8,7 +8,6 @@ import (
 	"testing"
 )
 
-// dump prints blocks compactly: containers, kind, lines, content.
 func dump(src string) string {
 	d := Parse(src)
 	var out []string
@@ -129,7 +128,6 @@ func TestSlugs(t *testing.T) {
 	}
 }
 
-// Comments anchor to source lines, so each line must belong to one block only.
 func checkCoverage(t *testing.T, name, src string) {
 	d := Parse(src)
 	seen := make([]int, len(d.Lines)+2)

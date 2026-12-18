@@ -5,9 +5,6 @@ import (
 	"slices"
 )
 
-// gap is the space between two ranks. Along the ranks it holds: a first step
-// out of the nodes, the outlines of groups that end, tracks for lines to change
-// column, the outlines of groups that start, and a last step with arrowheads.
 type gap struct {
 	at                         int
 	lead, ends, tracks, starts int
@@ -15,7 +12,6 @@ type gap struct {
 	buses                      []*bus
 }
 
-// bus is a set of links that leave from one port. They share a track.
 type bus struct {
 	from  int
 	links []*link
@@ -41,8 +37,6 @@ func (l *layout) pitch() int {
 	return 1
 }
 
-// depthEnd and depthStart count the outlines between a group's outline and its
-// last or first rank, itself included.
 func depthEnd(c *cluster) int {
 	d := 0
 	for _, k := range c.kids {
@@ -73,7 +67,7 @@ func (l *layout) route() {
 			l.rankLen[i] = max(l.rankLen[i], s.main)
 		}
 	}
-	l.gaps = make([]gap, n+1) // gaps[i] comes before rank i
+	l.gaps = make([]gap, n+1)
 	for i := range l.gaps {
 		g := &l.gaps[i]
 		for _, c := range l.g.clusters {
@@ -112,7 +106,6 @@ func (l *layout) route() {
 			g.lead = 0
 		}
 	}
-	// A group's name sits on its outline. Across, that outline may be short.
 	if l.across {
 		for _, c := range l.g.clusters {
 			if c.n == 0 || c.title == "" {
@@ -146,7 +139,6 @@ func (g *gap) len(l *layout) int {
 	return g.lead + g.ends + g.tracks*l.pitch() + g.starts + g.trail
 }
 
-// headAt reports whether the link has an arrowhead at its start or its end.
 func (k *link) headAt(atEnd bool) string {
 	if atEnd != k.e.back {
 		return k.e.head
@@ -154,7 +146,6 @@ func (k *link) headAt(atEnd bool) string {
 	return k.e.tail
 }
 
-// ports decides where each link touches its nodes.
 func (l *layout) ports() {
 	mid := l.center
 	inner := func(s *slot) (int, int) {
@@ -170,7 +161,6 @@ func (l *layout) ports() {
 	for _, k := range l.links {
 		k.fromP, k.toP = mid(k.from), mid(k.to)
 	}
-	// Two nodes with nothing else between them connect straight if they can.
 	straight := map[*link]bool{}
 	for _, k := range l.links {
 		if len(k.from.out) != 1 || len(k.to.in) != 1 {
@@ -195,7 +185,6 @@ func (l *layout) ports() {
 			return
 		}
 		lo, hi := inner(s)
-		// Lines that only leave share the middle. Each arrowhead gets its own place.
 		type seat struct {
 			ks   []*link
 			want int
@@ -223,7 +212,7 @@ func (l *layout) ports() {
 		}
 		if len(trunk) > 0 {
 			want := mid(s)
-			for _, k := range trunk { // a step of one column looks like a mistake
+			for _, k := range trunk {
 				if d := k.toP - want; d >= -2 && d <= 2 && k.toP >= lo && k.toP <= hi {
 					want = k.toP
 					break
@@ -236,7 +225,7 @@ func (l *layout) ports() {
 		if (len(seats)-1)*step > hi-lo {
 			step = 1
 		}
-		if len(seats)-1 > hi-lo { // no room: all meet in the middle
+		if len(seats)-1 > hi-lo {
 			for i := range seats {
 				seats[i].want = mid(s)
 			}
@@ -278,8 +267,6 @@ func (l *layout) ports() {
 	}
 }
 
-// tracks gives every bus in a gap a track, so that lines don't run into each
-// other and cross as little as possible.
 func (l *layout) tracks(g *gap, r []*slot) {
 	byPort := map[int]*bus{}
 	for _, s := range r {
@@ -315,7 +302,7 @@ func (l *layout) tracks(g *gap, r []*slot) {
 		return n
 	}
 	cost := func() int {
-		n := assign() // fewer tracks is better too
+		n := assign()
 		for _, a := range bent {
 			lo, hi := a.reach()
 			for _, b := range g.buses {
@@ -330,7 +317,7 @@ func (l *layout) tracks(g *gap, r []*slot) {
 					n += 4
 				}
 				if b.from == lo && track > a.track || b.from == hi && track > a.track {
-					n += 50 // a line would hide behind another
+					n += 50
 				}
 				for _, k := range b.links {
 					if k.toP > lo && k.toP < hi && track >= 0 && track < a.track {
@@ -348,7 +335,7 @@ func (l *layout) tracks(g *gap, r []*slot) {
 	}
 	best := cost()
 	passes := 6
-	if len(bent) > 12 { // trying every pair would take too long
+	if len(bent) > 12 {
 		passes = 0
 	}
 	for range passes {
@@ -370,7 +357,6 @@ func (l *layout) tracks(g *gap, r []*slot) {
 	g.tracks = assign()
 }
 
-// xy turns a place along and across the ranks into a column and a row.
 func (l *layout) xy(main, cross int) (int, int) {
 	switch l.dir {
 	case "LR":
@@ -383,14 +369,12 @@ func (l *layout) xy(main, cross int) (int, int) {
 	return cross, main
 }
 
-// rect turns an area into canvas corners.
 func (l *layout) rect(m0, c0, m1, c1 int) (x0, y0, x1, y1 int) {
 	ax, ay := l.xy(m0, c0)
 	bx, by := l.xy(m1, c1)
 	return min(ax, bx), min(ay, by), max(ax, bx), max(ay, by)
 }
 
-// span returns where a slot starts and ends along the ranks.
 func (l *layout) span(s *slot) (int, int) {
 	at := l.rankAt[s.rank]
 	if s.n == nil && !s.label {
@@ -412,7 +396,6 @@ func (l *layout) paint() *Canvas {
 		text      string
 	}
 	var titles []title
-	// Groups, outermost first.
 	for _, k := range l.g.clusters {
 		if k.n == 0 {
 			continue
@@ -421,15 +404,14 @@ func (l *layout) paint() *Canvas {
 		m0 := l.rankAt[k.min] - before.trail - depthStart(k)*l.pitch() + l.pitch() - 1
 		m1 := l.rankAt[k.max] + l.rankLen[k.max] - 1 + after.lead + (depthEnd(k)-1)*l.pitch() + 1
 		x0, y0, x1, y1 := l.rect(m0, l.pos[k.left], m1, l.pos[k.right])
-		c.tint(x0, y0, x1, y1, -1, 0)
+		c.tint(x0, y0, x1, y1, GroupTint, 0)
 		c.box(x0, y0, x1, y1, "╭╮╰╯─│", Frame, 0)
 		if k.title != "" {
 			titles = append(titles, title{x0, x1, y0, k.title})
 		}
 	}
 
-	// Lines.
-	port := map[[2]int]int{} // numbers places where lines start or end
+	port := map[[2]int]int{}
 	number := func(a, b int) int {
 		key := [2]int{a, b}
 		if port[key] == 0 {
@@ -440,10 +422,10 @@ func (l *layout) paint() *Canvas {
 	source, target := map[*edge]int{}, map[*edge]int{}
 	for _, k := range l.links {
 		if k.from.n != nil {
-			source[k.e] = number(k.from.v, k.fromP)
+			source[k.e] = number(k.from.positionIndex, k.fromP)
 		}
 		if k.to.n != nil {
-			target[k.e] = number(-1-k.to.v, k.toP)
+			target[k.e] = number(-1-k.to.positionIndex, k.toP)
 		}
 	}
 	type tip struct {
@@ -496,7 +478,6 @@ func (l *layout) paint() *Canvas {
 		}
 	}
 	c.settle()
-	// A title goes where no line runs through it, if there is such a place.
 	for _, t := range titles {
 		text := " " + cut(t.text, t.x1-t.x0-3) + " "
 		w, at := width(text), t.x0+2
@@ -543,7 +524,7 @@ func (l *layout) tipGlyph(head string, atEnd bool) string {
 	case "hollow":
 		return "◇"
 	}
-	dir := map[string]int{"TB": 0, "LR": 1, "BT": 2, "RL": 3}[l.dir] // down, right, up, left
+	dir := map[string]int{"TB": 0, "LR": 1, "BT": 2, "RL": 3}[l.dir]
 	if !atEnd {
 		dir = (dir + 2) % 4
 	}
@@ -567,7 +548,6 @@ func cut(s string, w int) string {
 	return out + "…"
 }
 
-// node draws a node over the ends of its lines.
 func (c *Canvas) node(n *node, x0, y0, x1, y1 int) {
 	for y := y0; y <= y1; y++ {
 		for x := x0; x <= x1; x++ {
@@ -586,7 +566,6 @@ func (c *Canvas) node(n *node, x0, y0, x1, y1 int) {
 	}
 	c.tint(x0, y0, x1, y1, n.hue, n.bg)
 	c.box(x0, y0, x1, y1, glyphs, Border, n.hue)
-	// Let lines grow out of the outline.
 	for x := x0 + 1; x < x1; x++ {
 		if c.touches(x, y1, south) {
 			c.put(x, y1, "┬", Border, n.hue)

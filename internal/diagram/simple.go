@@ -10,7 +10,6 @@ import (
 
 var rePie = regexp.MustCompile(`^"([^"]*)"\s*:\s*([\d.]+)$`)
 
-// drawPie shows the shares as bars. Lengths are easier to compare than angles.
 func drawPie(lines []string, maxW int) (*Canvas, error) {
 	type slice struct {
 		name string
@@ -62,7 +61,6 @@ func drawPie(lines []string, maxW int) (*Canvas, error) {
 	return c, nil
 }
 
-// drawMindmap shows the branches as a tree.
 func drawMindmap(src string) (*Canvas, error) {
 	type item struct {
 		depth int
@@ -101,7 +99,6 @@ func drawMindmap(src string) (*Canvas, error) {
 		if it.depth == 1 {
 			hue = hue%Hues + 1
 		}
-		// Is there a later sibling at each level?
 		for d := 1; d <= it.depth; d++ {
 			more := false
 			for _, next := range items[y+1:] {

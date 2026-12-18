@@ -1,26 +1,8 @@
--- Markdown review for Rex. Opens the redline program beside the pane you are
--- in. If that pane runs a coding agent, the review goes back to it.
---
---   redline          choose a file, or pass file=PATH
---   redline_tab      the same, always in a new tab
---   redline_split    the same, always in a split
---   redline_latest   the file that changed last
---   redline_folder   the folder you are in, with its files on the left
---   redline_changed  every file that changed since your last review
---   redline_comment  comment without leaving the pane you are in
---   redline_send     send the new comments to an agent
---   redline_export   copy a review, or save it as a file
---
--- install.sh copies this file to Rex's configuration directory. init.lua loads
--- it with require("redline").
-
 local T = "com.superlogical.terminal"
 local BIN = os.getenv("HOME") .. "/.local/bin/redline"
 
--- Below this width, half a pane is too narrow to read in, so use a tab.
 local SPLIT_COLUMNS = 150
 
--- Where the program in the current pane works.
 local function directory(ctx)
   if ctx.server then
     error("redline works in sessions on this machine only", 0)
@@ -42,7 +24,6 @@ local function docs(dir)
   return list
 end
 
--- The reviewer running in a pane: its file and the lines its cursor is on.
 local function reviewer_in(block_id)
   local p = rex.block.call(T, "process", { block_id = block_id })
   if not (p and p.foreground and p.foreground.name == "redline") then return end
@@ -55,8 +36,6 @@ local function reviewer_in(block_id)
   return found.file and found
 end
 
--- The reviewer you are in, or else one in this session. With file, only one
--- that shows that file.
 local function reviewer(ctx, file)
   local first = ctx.block_id and reviewer_in(ctx.block_id)
   if first and (not file or first.file == file) then return first end
@@ -67,10 +46,8 @@ local function reviewer(ctx, file)
   end
 end
 
--- Opens a pane with the reviewer. argv is what follows the program's name.
 local function spawn(ctx, dir, argv, where, label)
   local command = { BIN }
-  -- Reviews go back to the pane this was opened from, but not to a reviewer.
   if ctx.block_id and not reviewer_in(ctx.block_id) then
     command = { BIN, "--agent", ctx.block_id }
   end
@@ -109,14 +86,12 @@ local function open(ctx, dir, file, where)
   return { block_id = spawn(ctx, dir, { file }, where, file:match("[^/]*$")), file = file }
 end
 
--- The result of a prompt, or nil if you closed it.
 local function answer(value, why, detail)
   if value ~= nil then return value end
   if why == "cancelled" or why == "timeout" then return nil end
   error("can't ask here: " .. (detail or why), 0)
 end
 
--- Lets you choose a file. keep says which to offer.
 local function choose_file(dir, title, keep, none)
   local list = docs(dir)
   local items, seen, names = {}, {}, {}
@@ -129,14 +104,12 @@ local function choose_file(dir, title, keep, none)
     if d.open > 0 then detail = "● " .. d.open .. " open · " .. detail end
     items[#items + 1] = { id = d.path, title = names[d.path] or d.name, detail = detail, icon = icon }
   end
-  -- Unfinished reviews come first, wherever they are.
   for _, d in ipairs(list.pending or {}) do add(d, "star") end
   for _, d in ipairs(list.docs or {}) do add(d, "document") end
   if #items == 0 then error(none or "no Markdown files in " .. dir, 0) end
   return answer(rex.ui.pick{ title = title, placeholder = "Filter files", items = items })
 end
 
--- The file an action is about: the one given, the one under review, or ask.
 local function subject(ctx, args, dir, title, keep, none)
   if args.file then return realpath(args.file, dir) end
   local r = reviewer(ctx)
@@ -276,7 +249,6 @@ rex.action{
         if not to then return end
       end
     end
-    -- Asking for a note is also the moment to change your mind.
     local note = args.note or answer(rex.ui.input{ title = "Send the review of " .. file:match("[^/]*$") .. " to " .. name,
       placeholder = "Add a note, or leave this empty", confirm = "Send" })
     if not note then return end
@@ -284,7 +256,6 @@ rex.action{
   end,
 }
 
--- Copies text with whatever this machine has.
 local function copy(text, dir)
   for _, argv in ipairs{ { "pbcopy" }, { "wl-copy" }, { "xclip", "-selection", "clipboard" } } do
     -- Without a UTF-8 locale, pbcopy mangles anything that isn't ASCII.
@@ -322,7 +293,6 @@ rex.action{
   end,
 }
 
--- Bring open reviewers back after a restart.
 rex.set("resume.trust.redline", {
   command = { "redline", rex.match.any },
   flags   = { ["--agent"] = { "drop", values = 1 }, ["--changed"] = "keep" },

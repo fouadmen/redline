@@ -1,6 +1,3 @@
-// Package mdparse is a small, line-oriented Markdown parser built for
-// reviewing. Every block it produces knows exactly which source lines it
-// came from, which is what lets comments stay anchored to the document.
 package mdparse
 
 import (
@@ -11,7 +8,6 @@ import (
 	"unicode"
 )
 
-// Kind is the type of a block.
 type Kind int
 
 const (
@@ -50,7 +46,6 @@ func (k Kind) String() string {
 	return "block"
 }
 
-// Align is a table column alignment.
 type Align int
 
 const (
@@ -60,62 +55,57 @@ const (
 	AlignRight
 )
 
-// Block is one reviewable unit of the document.
 type Block struct {
 	Kind  Kind
-	Start int // first source line, 1-based
-	End   int // last source line, inclusive
+	Start int
+	End   int
 
-	Level   int    // heading level 1-6
-	Path    []Cont // the quotes and list items this block sits in, outermost first
-	Text    string // inline markdown (heading title, paragraph, list item)
+	Level   int
+	Path    []Cont
+	Text    string
 	Code    []string
 	Lang    string
 	Ordered bool
-	Marker  string // list marker as written, e.g. "-", "3."
-	Task    int    // 0 = not a task, 1 = open, 2 = done
+	Marker  string
+	Task    int
 	Header  []string
 	Rows    [][]string
 	Align   []Align
 	Slug    string
-	Label   string // reference definition label
-	URL     string // reference definition target
+	Label   string
+	URL     string
 
-	Unclosed bool // a fenced code block that never closed
-	Section  int  // index of the heading block this block lives under, -1 if none
+	Unclosed bool
 }
 
-// Cont is a container around a block: a blockquote or a list item.
 type Cont struct {
 	Quote  bool
-	Marker string // list marker as written, for an item
-	Task   int    // same as Block.Task
-	First  bool   // the block is the first in this item, so it carries the marker
-	line   int    // the marker's source line
+	Marker string
+	Task   int
+	First  bool
+	line   int
 }
 
-// Doc is a parsed Markdown document.
 type Doc struct {
-	Lines  []string // the source, split on newlines (no trailing \n)
+	Lines  []string
 	Blocks []Block
-	Refs   map[string]string // reference label (lowercase) -> URL
+	Refs   map[string]string
 }
 
 type srcLine struct {
 	text string
-	num  int // 1-based
+	num  int
 }
 
 var (
-	reATX     = regexp.MustCompile(`^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$`)
-	reFence   = regexp.MustCompile("^( {0,3})(`{3,}|~{3,})[ \t]*([^`]*?)[ \t]*$")
-	reHR      = regexp.MustCompile(`^ {0,3}((?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$`)
-	reList    = regexp.MustCompile(`^( {0,3})([-*+]|\d{1,9}[.)])( +|$)(.*)$`)
-	reTask    = regexp.MustCompile(`^\[([ xX])\] +(.*)$`)
-	reQuote   = regexp.MustCompile(`^ {0,3}> ?(.*)$`)
-	reSetext1 = regexp.MustCompile(`^ {0,3}=+[ \t]*$`)
-	reSetext2 = regexp.MustCompile(`^ {0,3}-+[ \t]*$`)
-	// HTML blocks, numbered as in the CommonMark spec.
+	reATX      = regexp.MustCompile(`^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$`)
+	reFence    = regexp.MustCompile("^( {0,3})(`{3,}|~{3,})[ \t]*([^`]*?)[ \t]*$")
+	reHR       = regexp.MustCompile(`^ {0,3}((?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$`)
+	reList     = regexp.MustCompile(`^( {0,3})([-*+]|\d{1,9}[.)])( +|$)(.*)$`)
+	reTask     = regexp.MustCompile(`^\[([ xX])\] +(.*)$`)
+	reQuote    = regexp.MustCompile(`^ {0,3}> ?(.*)$`)
+	reSetext1  = regexp.MustCompile(`^ {0,3}=+[ \t]*$`)
+	reSetext2  = regexp.MustCompile(`^ {0,3}-+[ \t]*$`)
 	reHTML1    = regexp.MustCompile(`(?i)^ {0,3}<(script|pre|style|textarea)(?:[\s>]|$)`)
 	reHTML6    = regexp.MustCompile(`(?i)^ {0,3}</?(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:\s|/?>|$)`)
 	reHTML7    = regexp.MustCompile(`^ {0,3}` + htmlTag + `[ \t]*$`)
@@ -123,7 +113,6 @@ var (
 	reTableSep = regexp.MustCompile(`^[ \t]*\|?[ \t]*:?-+:?[ \t]*(\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$`)
 )
 
-// Lines splits source the way Parse does.
 func Lines(src string) []string {
 	if strings.Contains(src, "\r") {
 		src = strings.ReplaceAll(strings.ReplaceAll(src, "\r\n", "\n"), "\r", "\n")
@@ -135,7 +124,6 @@ func Lines(src string) []string {
 	return lines
 }
 
-// Parse parses Markdown source into blocks.
 func Parse(src string) *Doc {
 	lines := Lines(src)
 	d := &Doc{Lines: lines, Refs: map[string]string{}}
@@ -149,8 +137,6 @@ func Parse(src string) *Doc {
 	}
 
 	start := 0
-	// YAML front matter at the very top. A lone "---" can also be a rule, so
-	// the lines between the markers have to look like YAML.
 	if len(ls) > 0 && strings.TrimRight(ls[0].text, " ") == "---" {
 		yaml := false
 		for j := 1; j < len(ls); j++ {
@@ -172,7 +158,7 @@ func Parse(src string) *Doc {
 
 	p := &parser{doc: d}
 	p.parse(ls[start:])
-	d.finish()
+	d.assignHeadingSlugs()
 	return d
 }
 
@@ -180,7 +166,7 @@ var reYAMLKey = regexp.MustCompile(`^[\w"'-][^:]*:(\s|$)`)
 
 type parser struct {
 	doc  *Doc
-	path []Cont // open containers around the block being parsed
+	path []Cont
 }
 
 func (p *parser) add(b Block) {
@@ -194,7 +180,7 @@ func (p *parser) add(b Block) {
 		}
 	}
 	for i := range p.path {
-		if p.path[i].First { // the marker can sit alone on an earlier line
+		if p.path[i].First {
 			b.Start = min(b.Start, p.path[i].line)
 			p.path[i].First = false
 		}
@@ -202,11 +188,10 @@ func (p *parser) add(b Block) {
 	p.doc.Blocks = append(p.doc.Blocks, b)
 }
 
-// inside parses lines that sit in a container.
 func (p *parser) inside(c Cont, ls []srcLine) {
 	p.path = append(p.path, c)
 	p.parse(ls)
-	if n := len(p.path); p.path[n-1].First { // an empty list item
+	if n := len(p.path); p.path[n-1].First {
 		p.add(Block{Kind: KParagraph, Start: ls[0].num, End: ls[0].num})
 	}
 	p.path = p.path[:len(p.path)-1]
@@ -235,13 +220,10 @@ func expandTabs(s string) string {
 
 func indentOf(s string) int { return len(s) - len(strings.TrimLeft(s, " ")) }
 
-// stripIndent removes up to n leading spaces.
 func stripIndent(s string, n int) string { return s[min(n, indentOf(s)):] }
 
-// startsBlock reports whether line i would interrupt a paragraph.
 func startsBlock(ls []srcLine, i int) bool {
 	t := ls[i].text
-	// Most lines start with a letter, and only a table can start that way.
 	if c := strings.TrimLeft(t, " "); c == "" || strings.IndexByte("#`~*-_+>|<=", c[0]) < 0 && (c[0] < '0' || c[0] > '9') {
 		return isTable(ls, i)
 	}
@@ -249,7 +231,6 @@ func startsBlock(ls []srcLine, i int) bool {
 		return true
 	}
 	if m := reList.FindStringSubmatch(t); m != nil && !isBlank(m[4]) {
-		// An ordered list only interrupts a paragraph when it starts at 1.
 		return len(m[2]) == 1 || m[2] == "1." || m[2] == "1)"
 	}
 	return strings.HasPrefix(strings.TrimLeft(t, " "), "<!--") || reHTML1.MatchString(t) || reHTML6.MatchString(t) || isTable(ls, i)
@@ -264,14 +245,10 @@ func isTable(ls []srcLine, i int) bool {
 		len(splitRow(ls[i].text)) == len(splitRow(ls[i+1].text))
 }
 
-// lazy reports whether line j, which lacks its container's prefix, still
-// continues the paragraph at the end of sub.
 func lazy(ls []srcLine, j int, sub []srcLine) bool {
 	return len(sub) > 0 && !isBlank(sub[len(sub)-1].text) && !startsBlock(ls, j) && !reList.MatchString(ls[j].text) && !endsInBlock(sub)
 }
 
-// endsInBlock reports whether the last line of ls is in a fence, or is a
-// one-line block that takes no continuation.
 func endsInBlock(ls []srcLine) bool {
 	open := ""
 	for _, l := range ls {
@@ -296,7 +273,6 @@ func (p *parser) parse(ls []srcLine) {
 			continue
 		}
 
-		// Indented code.
 		if indentOf(t) >= 4 {
 			var code []string
 			last := i
@@ -311,7 +287,6 @@ func (p *parser) parse(ls []srcLine) {
 			continue
 		}
 
-		// A line that starts with a letter is a paragraph, or a table.
 		if c := strings.TrimLeft(t, " ")[0]; c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' {
 			if isTable(ls, i) {
 				i = p.table(ls, i)
@@ -321,27 +296,23 @@ func (p *parser) parse(ls []srcLine) {
 			continue
 		}
 
-		// Fenced code.
 		if m := reFence.FindStringSubmatch(t); m != nil {
 			i = p.fence(ls, i, m)
 			continue
 		}
 
-		// ATX heading.
 		if m := reATX.FindStringSubmatch(t); m != nil {
 			p.add(Block{Kind: KHeading, Start: ls[i].num, End: ls[i].num, Level: len(m[1]), Text: strings.TrimSpace(m[2])})
 			i++
 			continue
 		}
 
-		// Thematic break (checked before lists: "* * *" and "- - -").
 		if reHR.MatchString(t) {
 			p.add(Block{Kind: KRule, Start: ls[i].num, End: ls[i].num})
 			i++
 			continue
 		}
 
-		// Blockquote.
 		if reQuote.MatchString(t) {
 			var sub []srcLine
 			j := i
@@ -359,19 +330,16 @@ func (p *parser) parse(ls []srcLine) {
 			continue
 		}
 
-		// List item.
 		if m := reList.FindStringSubmatch(t); m != nil {
 			i = p.item(ls, i, m)
 			continue
 		}
 
-		// Table.
 		if isTable(ls, i) {
 			i = p.table(ls, i)
 			continue
 		}
 
-		// HTML block.
 		end := ""
 		if m := reHTML1.FindStringSubmatch(t); m != nil {
 			end = "</" + strings.ToLower(m[1]) + ">"
@@ -393,7 +361,6 @@ func (p *parser) parse(ls []srcLine) {
 			continue
 		}
 
-		// Reference definition. Footnote definitions render as paragraphs.
 		if m := reRefDef.FindStringSubmatch(t); m != nil && m[1][0] != '^' {
 			label := strings.ToLower(strings.TrimSpace(m[1]))
 			if _, dup := p.doc.Refs[label]; !dup {
@@ -408,8 +375,6 @@ func (p *parser) parse(ls []srcLine) {
 	}
 }
 
-// paragraph parses a paragraph, or a heading with a line under it, and returns
-// the index of the line after it.
 func (p *parser) paragraph(ls []srcLine, i int) int {
 	j := i
 	setext := 0
@@ -435,8 +400,6 @@ func (p *parser) paragraph(ls []srcLine, i int) int {
 	return j
 }
 
-// joinParagraph joins paragraph lines with spaces. A hard break, written as
-// two trailing spaces or a trailing backslash, becomes "  \n".
 func joinParagraph(ls []srcLine) string {
 	var b strings.Builder
 	for k, l := range ls {
@@ -474,7 +437,6 @@ func (p *parser) fence(ls []srcLine, i int, m []string) int {
 		}
 		code = append(code, stripIndent(ls[j].text, indent))
 	}
-	// Never closed: it runs to the end of its container.
 	for len(code) > 0 && isBlank(code[len(code)-1]) {
 		code = code[:len(code)-1]
 	}
@@ -520,10 +482,9 @@ func (p *parser) table(ls []srcLine, i int) int {
 	return j
 }
 
-// item parses one list item and returns the index of the line after it.
 func (p *parser) item(ls []srcLine, i int, m []string) int {
 	pad, text := len(m[3]), m[4]
-	if pad > 4 { // the item starts with indented code
+	if pad > 4 {
 		text = strings.Repeat(" ", pad-1) + text
 		pad = 1
 	}
@@ -544,7 +505,7 @@ func (p *parser) item(ls []srcLine, i int, m []string) int {
 		t := ls[j].text
 		switch {
 		case isBlank(t):
-			if len(sub) == 1 && isBlank(text) { // an empty item ends at a blank line
+			if len(sub) == 1 && isBlank(text) {
 				p.inside(c, sub)
 				return j
 			}
@@ -554,7 +515,6 @@ func (p *parser) item(ls []srcLine, i int, m []string) int {
 			sub = append(sub, srcLine{text: t[content:], num: ls[j].num})
 			continue
 		case lazy(ls, j, sub):
-			// Strip the indent, so the line can't turn into code or a heading.
 			sub = append(sub, srcLine{text: strings.TrimLeft(t, " "), num: ls[j].num})
 			continue
 		}
@@ -564,10 +524,8 @@ func (p *parser) item(ls []srcLine, i int, m []string) int {
 	return j
 }
 
-// finish computes slugs and sections.
-func (d *Doc) finish() {
+func (d *Doc) assignHeadingSlugs() {
 	seen := map[string]int{}
-	section := -1
 	for i := range d.Blocks {
 		b := &d.Blocks[i]
 		if b.Kind == KHeading {
@@ -579,15 +537,10 @@ func (d *Doc) finish() {
 				seen[s] = 0
 			}
 			b.Slug = s
-			section = i
-			b.Section = i
-			continue
 		}
-		b.Section = section
 	}
 }
 
-// Slug makes a GitHub-style heading anchor.
 func Slug(s string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(strings.TrimSpace(s)) {
@@ -601,7 +554,6 @@ func Slug(s string) string {
 	return b.String()
 }
 
-// Headings returns the indices of heading blocks.
 func (d *Doc) Headings() []int {
 	var out []int
 	for i, b := range d.Blocks {
@@ -612,8 +564,6 @@ func (d *Doc) Headings() []int {
 	return out
 }
 
-// BlockAt returns the index of the block that contains source line n, or the
-// nearest block after it, or -1.
 func (d *Doc) BlockAt(line int) int {
 	best := -1
 	for i, b := range d.Blocks {
@@ -630,7 +580,6 @@ func (d *Doc) BlockAt(line int) int {
 	return best
 }
 
-// Source returns the raw source lines of a block.
 func (d *Doc) Source(b Block) []string {
 	if b.Start < 1 || b.End > len(d.Lines) || b.Start > b.End {
 		return nil
@@ -638,10 +587,8 @@ func (d *Doc) Source(b Block) []string {
 	return d.Lines[b.Start-1 : b.End]
 }
 
-// SourceText is the block's raw source joined with newlines.
 func (d *Doc) SourceText(b Block) string { return strings.Join(d.Source(b), "\n") }
 
-// SectionPath returns "H1 › H2 › H3" for the block at index i.
 func (d *Doc) SectionPath(i int) string {
 	if i < 0 || i >= len(d.Blocks) {
 		return ""
@@ -661,7 +608,6 @@ func (d *Doc) SectionPath(i int) string {
 	return strings.Join(path, " › ")
 }
 
-// PlainOf returns the readable text of any block, for search and excerpts.
 func (d *Doc) PlainOf(b Block) string {
 	switch b.Kind {
 	case KCode, KHTML, KFrontMatter:

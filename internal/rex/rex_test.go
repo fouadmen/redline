@@ -12,8 +12,6 @@ import (
 	"time"
 )
 
-// TestRex drives the Lua files against a private Rex server, away from the
-// user's own sessions. The panes run small scripts that pose as an agent.
 func TestRex(t *testing.T) {
 	if _, err := exec.LookPath("rex"); err != nil {
 		t.Skip("rex is not installed")
@@ -33,7 +31,6 @@ func TestRex(t *testing.T) {
 		return f
 	}
 
-	// The installer builds with Go, whose caches hang off the real home.
 	for _, v := range []string{"GOPATH", "GOCACHE", "GOMODCACHE"} {
 		out, err := exec.Command("go", "env", v).Output()
 		if err != nil {
@@ -41,7 +38,6 @@ func TestRex(t *testing.T) {
 		}
 		t.Setenv(v, strings.TrimSpace(string(out)))
 	}
-	// A stand-in for pbcopy, to leave the real clipboard alone.
 	copied := filepath.Join(dir, "copied")
 	os.Chmod(write("bin/pbcopy", "#!/bin/sh\necho \"$LC_CTYPE\" > "+copied+"; cat >> "+copied+"\n"), 0o700)
 	t.Setenv("PATH", filepath.Join(dir, "bin")+":"+os.Getenv("PATH"))
@@ -55,7 +51,6 @@ func TestRex(t *testing.T) {
 		os.Unsetenv(v)
 	}
 	server := exec.Command("rex", "server", "run", "--listen", os.Getenv("REX_SERVER"), "--state-dir", filepath.Join(dir, "rex"), "--restore=false", "--config", init)
-	// Give it the bare PATH the Mac app does, with rex only where the app keeps it.
 	real, _ := exec.LookPath("rex")
 	link := filepath.Join(dir, appBinary)
 	os.MkdirAll(filepath.Dir(link), 0o700)
@@ -90,7 +85,6 @@ func TestRex(t *testing.T) {
 	}
 	wait("server", func() bool { return rex(nil, "ls", "--autostart=false") == nil })
 
-	// Installing twice adds the lines once, and keeps what was there.
 	for range 2 {
 		if out, err := exec.Command("../../install.sh").CombinedOutput(); err != nil {
 			t.Fatalf("%v %s", err, out)
@@ -100,8 +94,7 @@ func TestRex(t *testing.T) {
 		t.Fatalf("init.lua is now:\n%s", b)
 	}
 
-	// pane starts a program in a session of its own and returns its block.
-	sessions := map[string]string{} // of each block
+	sessions := map[string]string{}
 	pane := func(label, script string) string {
 		var s struct {
 			ID string `json:"session_id"`
@@ -146,7 +139,6 @@ func TestRex(t *testing.T) {
 	if got := read(idleLog); got != "\x1b[200~two\nlines\x1b[201~\r" {
 		t.Errorf("the agent got %q", got)
 	}
-	// Enter could approve what a blocked agent asks, or run text in a shell.
 	if err := Send(found[busy], "x"); err == nil || !strings.Contains(err.Error(), "waiting for an answer") {
 		t.Errorf("sent to a blocked agent: %v", err)
 	}
@@ -157,7 +149,6 @@ func TestRex(t *testing.T) {
 		t.Errorf("the blocked agent got %q", got)
 	}
 
-	// The actions: open the newest file, and go back to its pane the next time.
 	write("docs/old.md", "# Old")
 	newest := write("docs/plan.md", "# Plan")
 	os.Chtimes(newest, time.Now().Add(time.Hour), time.Now().Add(time.Hour))
@@ -174,12 +165,10 @@ func TestRex(t *testing.T) {
 		out, _ := exec.Command("rex", "capture", "-s", "idle", "-b", block).Output()
 		return string(out)
 	}
-	// act runs an action on the agent's pane.
 	act := func(into *result, args ...string) error {
 		*into = result{}
 		return rex(into, append([]string{"do", "-s", "idle", "-b", idle, "--json"}, args...)...)
 	}
-	// press does what an app does with a key: look it up, then run its action.
 	press := func(into *result, keys ...string) error {
 		var m struct {
 			Bindings []struct {
@@ -210,7 +199,6 @@ func TestRex(t *testing.T) {
 	if err := rex(&tabs, "window", "ls", "-s", "idle", "--json"); err != nil || !slices.Contains(tabs.Windows, struct{ Label string }{"plan.md"}) {
 		t.Errorf("review tab %s (%v)", tabs.Windows, err)
 	}
-	// Drive the reading width through the actual terminal.
 	lookPath := filepath.Join(dir, "state", "redline", "look")
 	setZoom := func(key string, steps int) {
 		t.Helper()
@@ -242,8 +230,6 @@ func TestRex(t *testing.T) {
 		t.Error("a missing file should fail")
 	}
 
-	// Comment, send and export without touching the reviewer. The place comes
-	// from the cursor of the reviewer that shows the file.
 	var res result
 	if err := act(&res, "redline_comment", "file=docs/plan.md", "lines=1", "text=!! too short"); err != nil || res.ID != "c1" {
 		t.Fatalf("%v %+v", err, res)
@@ -277,7 +263,6 @@ func TestRex(t *testing.T) {
 		t.Error("sent the same comments twice")
 	}
 
-	// Only files that changed since they were reviewed.
 	if err := act(&res, "redline_changed"); err == nil {
 		t.Errorf("nothing changed yet, but opened %+v", res)
 	}
@@ -287,7 +272,6 @@ func TestRex(t *testing.T) {
 	}
 	wait("the changed file", func() bool { return strings.Contains(screen(res.Block), "now with more text") })
 
-	// A folder opens with its files on the left.
 	if err := act(&res, "redline_folder", "dir=docs"); err != nil || res.Block == "" {
 		t.Fatalf("folder: %v %+v", err, res)
 	}

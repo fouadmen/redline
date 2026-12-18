@@ -1,5 +1,4 @@
 #!/bin/sh
-# Builds redline and adds it to Rex. Safe to run again after a change.
 set -eu
 cd "$(dirname "$0")"
 
@@ -17,7 +16,6 @@ if ! grep -q 'require("redline")' "$init"; then
   cp "$init" "$init.before-redline"
   cat >> "$init" <<'LUA'
 
--- Markdown review. The actions are in redline.lua.
 require("redline")
 rex.bind("ctrl+j>m", "redline")
 rex.bind("ctrl+j>shift+m", "redline_latest")

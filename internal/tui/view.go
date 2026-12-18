@@ -17,7 +17,6 @@ func capitalize(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
-// card draws a comment and its thread, in lines of w columns.
 func (m *model) card(r *renderer, wr *wrapper, c *review.Comment, w int) []line {
 	t := m.t
 	w = max(w, minRoom)
@@ -49,7 +48,6 @@ func (m *model) card(r *renderer, wr *wrapper, c *review.Comment, w int) []line 
 			out = append(out, full)
 		}
 	}
-	// Comments are Markdown too, but keep the line breaks as typed.
 	body := func(lead []span, s string) {
 		for i, l := range strings.Split(s, "\n") {
 			if i > 0 {
@@ -108,9 +106,9 @@ func (m *model) card(r *renderer, wr *wrapper, c *review.Comment, w int) []line 
 		for _, op := range review.WordDiff(now, *c.Suggest) {
 			words, st := strings.Join(op.Text, ""), style{fg: t.muted}
 			switch op.Kind {
-			case '+':
+			case review.Added:
 				st = style{fg: t.green}
-			case '-':
+			case review.Removed:
 				st = style{fg: t.red.mix(t.ground, 0.2), attr: strike}
 				if words == now && *c.Suggest != "" {
 					words += "\n"
@@ -130,7 +128,6 @@ func (m *model) card(r *renderer, wr *wrapper, c *review.Comment, w int) []line 
 	return out
 }
 
-// paint draws everything into the grid.
 func (m *model) paint() {
 	t, s := m.t, &m.scr
 	base := style{fg: t.text, bg: t.ground}
@@ -165,12 +162,9 @@ func (m *model) paint() {
 func (m *model) paintBody(h int) {
 	t, s := m.t, &m.scr
 	top := m.shownTop()
-	lo, hi := m.cur, m.cur
-	if m.mark >= 0 {
-		lo, hi = min(m.cur, m.mark), max(m.cur, m.mark)
-	}
+	lo, hi := m.selectedItems()
 	here := m.sectionAt(m.items[m.cur].start)
-	start, _ := slices.BinarySearch(m.reach, top+1) // skip what is above
+	start, _ := slices.BinarySearch(m.maxBottomThroughItem, top+1)
 	for i := start; i < len(m.items); i++ {
 		it := &m.items[i]
 		if it.off+len(it.lines) <= top || it.off >= top+h {
@@ -180,7 +174,7 @@ func (m *model) paintBody(h int) {
 			continue
 		}
 		x := m.col + it.x
-		edge := min(x, m.col) // where the selection starts
+		edge := min(x, m.col)
 		y0 := headRows + it.off - top
 		from, to := max(y0, headRows), min(y0+len(it.lines), headRows+h)
 		end := max(it.w, m.room)
@@ -191,7 +185,7 @@ func (m *model) paintBody(h int) {
 			s.put(x, y, it.lines[y-y0], m.w-2)
 		}
 		if i >= lo && i <= hi {
-			if i > lo && it.gap > 0 && m.mark >= 0 { // join the bar of a range
+			if i > lo && it.gap > 0 && m.selectionAnchor != noSelection {
 				from = max(from-it.gap, headRows)
 			}
 			if !t.plain {
@@ -224,7 +218,6 @@ func (m *model) paintBody(h int) {
 	}
 }
 
-// fade moves colors towards the background.
 func (m *model) fade(f float64) func(*style) {
 	t := m.t
 	return func(st *style) {
@@ -248,12 +241,11 @@ func (m *model) railTop() int {
 	return min(max(m.sectionAt(m.current().start)-h/2, 0), len(m.sections)-h)
 }
 
-// paintRail draws the outline beside the text.
 func (m *model) paintRail(h int) {
 	t, s := m.t, &m.scr
 	w := m.railW
 	here := m.sectionAt(m.current().start)
-	open := map[int]string{} // the most urgent comment in each section
+	open := map[int]string{}
 	for _, sev := range review.Severities {
 		for _, c := range m.rev.Open() {
 			if i := m.sectionAt(c.Start); c.Severity == sev.Name && open[i] == "" {
@@ -284,8 +276,6 @@ func (m *model) paintRail(h int) {
 	}
 }
 
-// paintMap draws the whole document as a strip on the right: where you are,
-// and where the comments and changes are.
 func (m *model) paintMap(h int) {
 	if m.total <= h {
 		return
@@ -312,7 +302,6 @@ func (m *model) paintMap(h int) {
 	}
 }
 
-// minutes is how long the unread sections take.
 func (m *model) minutes() int {
 	words := m.unreadWords
 	if words == 0 {
@@ -325,7 +314,7 @@ func (m *model) paintHeader() {
 	t, s := m.t, &m.scr
 	type chipped struct {
 		line
-		spare int // which to drop first when there is no room, 0 for never
+		spare int
 	}
 	var chips []chipped
 	spare := 0
@@ -379,7 +368,6 @@ func (m *model) paintHeader() {
 		chip("✗ changes requested", style{fg: t.red, attr: bold})
 	}
 
-	// On the left: the way back, the file, and the section.
 	var left line
 	left.add(" ", style{})
 	if n := len(m.back); n > 0 {
@@ -390,7 +378,10 @@ func (m *model) paintHeader() {
 	if i := m.fileIndex(); i >= 0 && len(m.files) > 1 {
 		pos = fmt.Sprintf("  %d of %d", i+1, len(m.files))
 	}
-	name := clean(m.rel(m.path))
+	name := "stdin"
+	if m.path != "" {
+		name = clean(m.rel(m.path))
+	}
 	var right line
 	for drop := 6; ; drop-- {
 		right = line{}
@@ -408,7 +399,7 @@ func (m *model) paintHeader() {
 		}
 	}
 	room := m.w - right.w - left.w - 4
-	if over := width(name+pos) - max(room, 12); over > 0 { // keep the end: that is the file name
+	if over := width(name+pos) - max(room, 12); over > 0 {
 		rs := []rune(name)
 		name = "…" + string(rs[min(over+1, len(rs)-1):])
 	}
@@ -422,7 +413,6 @@ func (m *model) paintHeader() {
 	s.put(0, 0, left, max(m.w-right.w-2, 10))
 	s.put(m.w-right.w-1, 0, right, m.w)
 
-	// The line below fills with gold as you read.
 	done := 0
 	if n > 0 {
 		done = m.w * read / n
@@ -447,7 +437,6 @@ func (m *model) hintLine(hs []hint) line {
 	return l
 }
 
-// paintFooter shows a message, or the keys that make sense right now.
 func (m *model) paintFooter() {
 	t, s := m.t, &m.scr
 	y := m.h - 1
@@ -485,7 +474,9 @@ func (m *model) paintFooter() {
 		hs = []hint{{"↑↓", "move"}, {"enter", "open"}, {"esc", "clear"}}
 	case m.tree != nil && m.tree.focus:
 		hs = []hint{{"enter", "open"}, {"j k", "move"}, {"h l", "fold"}, {"/", "filter"}, {"esc", "read"}, {"f", "hide"}}
-	case m.mark >= 0:
+	case m.selectionAnchor != noSelection && m.path == "":
+		hs = []hint{{"y", "copy selection"}, {"esc", "clear"}}
+	case m.selectionAnchor != noSelection:
 		hs = []hint{{"c", "comment on the range"}, {"s", "suggest"}, {"J/K", "grow or shrink"}, {"esc", "clear"}}
 	case it.comment != nil && it.comment.Resolved:
 		hs = []hint{{"x", "reopen"}, {"enter", "reply"}, {"d", "delete"}, {"h", "hide resolved"}}
@@ -501,7 +492,12 @@ func (m *model) paintFooter() {
 		case len(it.links) > 0:
 			hs = append(hs, hint{"enter", "open link"})
 		}
-		hs = append(hs, hint{"+/-", "width"}, hint{"space", "read on"}, hint{"c", "comment"}, hint{"s", "suggest"})
+		hs = append(hs, hint{"+/-", "width"}, hint{"space", "read on"})
+		if m.path != "" {
+			hs = append(hs, hint{"c", "comment"}, hint{"s", "suggest"})
+		} else {
+			hs = append(hs, hint{"/", "search"}, hint{"y", "copy"})
+		}
 		if len(m.hunks) > 0 {
 			hs = append(hs, hint{"D", "changes"})
 		}
@@ -553,7 +549,6 @@ func (m *model) paintEditor(y int) {
 	s.cursorX, s.cursorY = m.col+cx, y+1+cy
 }
 
-// panel draws a floating card and returns where its inside starts.
 func (m *model) panel(x, y, w, h int, title string) {
 	t, s := m.t, &m.scr
 	st := style{fg: t.gold.mix(t.panel, 0.45), bg: t.panel}
@@ -565,7 +560,7 @@ func (m *model) panel(x, y, w, h int, title string) {
 	}
 	s.put(x, y+h-1, text("╰"+strings.Repeat("─", w-2)+"╯", st), m.w)
 	s.put(x+2, y, text(" "+title+" ", style{fg: t.gold, bg: t.panel, attr: bold}), x+w-2)
-	if !t.plain { // a shadow
+	if !t.plain {
 		s.shade(x+w, y+1, x+w+1, y+h, m.fade(0.6))
 		s.shade(x+1, y+h, x+w+1, y+h+1, m.fade(0.6))
 	}
@@ -573,7 +568,7 @@ func (m *model) panel(x, y, w, h int, title string) {
 
 func (m *model) paintPicker(h int) {
 	t, s, p := m.t, &m.scr, m.pick
-	if p.moved == nil { // a look has to stay visible
+	if p.moved == nil {
 		s.shade(0, headRows, m.w, headRows+h, m.fade(0.55))
 	}
 	w := max(min(m.w-6, 92), min(m.w, 24))
@@ -663,7 +658,7 @@ var helpKeys = []struct {
 		{"z", "spotlight: dim all but what you are reading"},
 		{"D", "what changed since your last review"},
 		{") (", "next, previous change"},
-		{"v", "source, to comment on single lines"},
+		{"v", "toggle source view"},
 		{"L", "list problems, such as broken links"},
 		{"w", "hide or show those problems"},
 	}},
@@ -683,6 +678,15 @@ func (m *model) paintHelp(h int) {
 	var cols [2][]line
 	split := m.w >= 116
 	for i, g := range helpKeys {
+		if m.path == "" {
+			switch g.title {
+			case "Comment", "Finish":
+				continue
+			case "Files":
+				g.title = "Standard input"
+				g.keys = []hint{{"J K", "select several blocks"}, {"y", "copy text"}, {"q", "quit without saving"}}
+			}
+		}
 		c := 0
 		if split && i >= 3 {
 			c = 1
@@ -692,6 +696,9 @@ func (m *model) paintHelp(h int) {
 		}
 		cols[c] = append(cols[c], text(g.title, style{fg: t.gold, attr: bold}))
 		for _, k := range g.keys {
+			if m.path == "" && (k.key == "D" || k.key == ") (") {
+				continue
+			}
 			l := text(fmt.Sprintf("%-7s", k.key), style{fg: t.bright, attr: bold})
 			l.w = max(l.w, 7)
 			l.add(k.what, style{fg: t.text})
@@ -758,7 +765,6 @@ func (m *model) paintZoom() {
 	}
 }
 
-// Render returns a document as styled text.
 func Render(src string, width int) string {
 	m := &model{t: themes[0], links: linkTable{}}
 	m.doc = mdparse.Parse(src)
@@ -771,7 +777,7 @@ func Render(src string, width int) string {
 			var cur style
 			for _, sp := range l.spans {
 				b = sc.sgr(b, &cur, sp.st)
-				b = append(b, strings.ReplaceAll(sp.text, pad, " ")...)
+				b = append(b, strings.ReplaceAll(sp.text, string(inlineCodePadding), " ")...)
 			}
 			b = sc.sgr(b, &cur, style{})
 			b = append(b, '\n')

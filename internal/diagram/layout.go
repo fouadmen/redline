@@ -11,18 +11,17 @@ const (
 	square shape = iota
 	round
 	diamond
-	store  // a database
-	double // a subroutine
+	store
+	double
 	circle
-	start // where a state machine starts
+	start
 	end
-	table // an entity or a class, with rows
+	table
 	note
 )
 
-// row is a line of a table node. rule draws a line across instead.
 type row struct {
-	lead, text, tail string // such as a type, a name, and a key
+	lead, text, tail string
 	rule             bool
 }
 
@@ -37,7 +36,7 @@ type node struct {
 	hue     int8
 
 	lines      []string
-	main, size int // extent along the ranks, and across them
+	main, size int
 	rank       int
 	out, in    []*edge
 }
@@ -46,10 +45,10 @@ type edge struct {
 	from, to   *node
 	label      string
 	kind       lineKind
-	head, tail string // arrowheads: "" none, "arrow", "circle", "cross", "triangle", "diamond", "hollow"
+	head, tail string
 	length     int
 	hidden     bool
-	back       bool // reversed to break a cycle
+	back       bool
 	lines      []string
 }
 
@@ -59,8 +58,8 @@ type cluster struct {
 	kids      []*cluster
 	nodes     []*node
 
-	min, max    int // ranks
-	left, right int // variables
+	min, max    int
+	left, right int
 	n           int
 }
 
@@ -84,40 +83,34 @@ func (g *graph) node(id string) *node {
 	return n
 }
 
-// slot is a place in a rank: a node, a stretch of a long edge, the label of an
-// edge, or a placeholder that keeps a group's column open.
 type slot struct {
-	n          *node
-	e          *edge // for a stretch or a label
-	label      bool
-	main, size int
-	rank       int
-	cl         *cluster
-	v, off     int // it sits at pos[v] + off
-	bary       float64
-	in, out    []*link
+	n                     *node
+	e                     *edge
+	label                 bool
+	main, size            int
+	rank                  int
+	cl                    *cluster
+	positionIndex, offset int
+	bary                  float64
+	in, out               []*link
 }
 
-// link joins slots of neighboring ranks. e may run against it.
 type link struct {
 	from, to *slot
 	e        *edge
-	fromP    int // ports, in absolute coordinates
+	fromP    int
 	toP      int
 }
 
-// style of one try at a layout.
 type try struct {
 	dir  string
-	wrap int // longest line in a node
+	wrap int
 	gap  int
-	most int // widest rank, or 0
+	most int
 
-	pinned bool // pack to one side, to save room
+	pinned bool
 }
 
-// draw lays the graph out so it fits in maxW columns, if it can. Parts that
-// aren't connected go side by side.
 func (g *graph) draw(maxW int) *Canvas {
 	parts := g.parts()
 	if len(parts) == 0 {
@@ -138,7 +131,6 @@ func (g *graph) draw(maxW int) *Canvas {
 	return pack(cs, maxW)
 }
 
-// parts splits the graph into pieces with no edge between them.
 func (g *graph) parts() []*graph {
 	of := map[*node]int{}
 	root := map[int]int{}
@@ -195,7 +187,6 @@ func (g *graph) parts() []*graph {
 	return out
 }
 
-// pack puts canvases into columns, each in the shortest one that has room.
 func pack(cs []*Canvas, maxW int) *Canvas {
 	const gapX, gapY = 4, 1
 	order := make([]int, len(cs))
@@ -204,7 +195,7 @@ func pack(cs []*Canvas, maxW int) *Canvas {
 	}
 	slices.SortStableFunc(order, func(a, b int) int { return cmp.Compare(cs[b].W, cs[a].W) })
 	width := max(maxW, cs[order[0]].W)
-	floor := make([]int, width+gapX) // the first free row of each column
+	floor := make([]int, width+gapX)
 	type spot struct{ x, y int }
 	spots := make([]spot, len(cs))
 	w, h := 0, 0
@@ -212,7 +203,7 @@ func pack(cs []*Canvas, maxW int) *Canvas {
 		c := cs[i]
 		best := spot{0, 1 << 30}
 		for x := 0; x+c.W <= width; x++ {
-			if x > 0 && floor[x-1] == floor[x] && x+c.W < width { // only next to a step
+			if x > 0 && floor[x-1] == floor[x] && x+c.W < width {
 				continue
 			}
 			if y := slices.Max(floor[x : x+c.W+gapX]); y < best.y {
@@ -240,13 +231,13 @@ func (g *graph) fit(maxW int) *Canvas {
 	for _, d := range []string{g.dir, other} {
 		tries = append(tries, try{dir: d, wrap: 30, gap: 3}, try{dir: d, wrap: 22, gap: 2}, try{dir: d, wrap: 16, gap: 2}, try{dir: d, wrap: 11, gap: 1})
 	}
-	for _, most := range []int{maxW, maxW * 3 / 4, maxW / 2} { // break up wide rows
+	for _, most := range []int{maxW, maxW * 3 / 4, maxW / 2} {
 		tries = append(tries, try{dir: "TB", wrap: 22, gap: 2, most: most})
 	}
 	var best *Canvas
 	for i, t := range tries {
 		if len(g.nodes) > 60 && i > 0 && t.most != maxW {
-			continue // narrower text won't save this one
+			continue
 		}
 		c := g.lay(t)
 		if c.W > maxW && len(g.nodes) <= 60 {
@@ -256,7 +247,6 @@ func (g *graph) fit(maxW int) *Canvas {
 			}
 		}
 		if c.W <= maxW {
-			// A long thin strip is hard to take in. See if the other way is shorter.
 			if i < 4 && c.H > 60 && c.H > c.W {
 				for _, t2 := range tries[4:8] {
 					if c2 := g.lay(t2); c2.W <= maxW && c2.H*3 < c.H*2 {
@@ -266,7 +256,6 @@ func (g *graph) fit(maxW int) *Canvas {
 			}
 			return c
 		}
-		// When nothing fits, the reader moves around in it, so keep it readable.
 		if best == nil || c.W < best.W && t.wrap >= 16 {
 			best = c
 		}
@@ -291,25 +280,24 @@ func (g *graph) lay(t try) *Canvas {
 type layout struct {
 	g *graph
 	try
-	across bool // ranks run left to right
+	across bool
 
 	ranks   [][]*slot
 	slotOf  map[*node]*slot
 	links   []*link
-	pos     []int // of each variable, across the ranks
+	pos     []int
 	size    []int
-	cons    []constraint
-	rankAt  []int // where each rank starts, along the ranks
+	rankAt  []int
 	rankLen []int
 	gaps    []gap
-	total   int // along the ranks
+	total   int
 	breadth int
 }
 
-type constraint struct{ a, b, d int } // pos[b] >= pos[a] + d
+type constraint struct{ from, to, distance int }
 
 func (l *layout) measure() {
-	arrive := map[*node]int{} // lines that need a place of their own
+	arrive := map[*node]int{}
 	for _, e := range l.g.edges {
 		if e.from != e.to {
 			arrive[e.to]++
@@ -341,7 +329,7 @@ func (l *layout) measure() {
 		if k := arrive[n]; k > 1 && !l.across && n.shape != start && n.shape != end {
 			w = max(w, min(k, 6)*2+3)
 		}
-		if w%2 == 0 { // an odd width has a middle to connect to
+		if w%2 == 0 {
 			w++
 		}
 		if l.across && h%2 == 0 && n.shape != table {
@@ -384,7 +372,6 @@ func tableColumns(n *node) (a, b, c int) {
 	return a, b, c
 }
 
-// rank gives every node a rank, so that edges point forward.
 func (l *layout) rank() {
 	g := l.g
 	for _, e := range g.edges {
@@ -393,7 +380,6 @@ func (l *layout) rank() {
 			e.to.in = append(e.to.in, e)
 		}
 	}
-	// Turn around the edges that close a cycle.
 	state := map[*node]int{}
 	var visit func(*node)
 	visit = func(n *node) {
@@ -418,7 +404,6 @@ func (l *layout) rank() {
 			visit(n)
 		}
 	}
-	// Longest path from the start.
 	ends := func(e *edge) (*node, *node) {
 		if e.back {
 			return e.to, e.from
@@ -453,7 +438,6 @@ func (l *layout) rank() {
 			}
 		}
 	}
-	// Pull nodes forward that could sit closer to what they lead to.
 	for _, n := range slices.Backward(topo) {
 		low, has, pulled := 1<<30, false, 0
 		for _, e := range append(slices.Clone(n.out), n.in...) {
@@ -470,7 +454,6 @@ func (l *layout) rank() {
 	if l.most == 0 {
 		return
 	}
-	// Move what doesn't fit in a rank to the next one, leaves first.
 	after := func(n *node) int {
 		k := 0
 		for _, e := range append(slices.Clone(n.out), n.in...) {
@@ -509,7 +492,6 @@ func (l *layout) rank() {
 	}
 }
 
-// span is how many ranks an edge covers at least. A label gets its own rank.
 func span(e *edge) int {
 	n := max(e.length, 1)
 	if len(e.lines) > 0 {
@@ -518,7 +500,27 @@ func span(e *edge) int {
 	return n
 }
 
-// expand fills the ranks with slots, and gives long edges one in each rank.
+func nodeSlot(n *node) *slot {
+	return &slot{n: n, main: n.main, size: n.size, rank: n.rank, cl: n.cl}
+}
+
+func groupSpacer(c *cluster, rank int) *slot {
+	return &slot{rank: rank, cl: c, size: 1}
+}
+
+func edgeSlot(e *edge, c *cluster, rank int) *slot {
+	return &slot{e: e, rank: rank, main: 1, size: 1, cl: c}
+}
+
+func (l *layout) labelSlot(e *edge, c *cluster, rank int) *slot {
+	main, size := len(e.lines), maxWidth(e.lines)+2
+	if l.across {
+		main, size = size, main
+	}
+	oddSize := size | 1
+	return &slot{e: e, cl: c, rank: rank, label: true, main: main, size: oddSize}
+}
+
 func (l *layout) expand() {
 	g := l.g
 	last := 0
@@ -528,7 +530,7 @@ func (l *layout) expand() {
 	l.ranks = make([][]*slot, last+1)
 	l.slotOf = map[*node]*slot{}
 	add := func(s *slot) *slot {
-		s.v = len(l.size)
+		s.positionIndex = len(l.size)
 		l.size = append(l.size, s.size)
 		l.ranks[s.rank] = append(l.ranks[s.rank], s)
 		return s
@@ -537,7 +539,7 @@ func (l *layout) expand() {
 		c.min, c.max, c.n = 1<<30, -1, 0
 	}
 	for _, n := range g.nodes {
-		l.slotOf[n] = add(&slot{n: n, main: n.main, size: n.size, rank: n.rank, cl: n.cl})
+		l.slotOf[n] = add(nodeSlot(n))
 		for c := n.cl; c != nil; c = c.parent {
 			c.min, c.max, c.n = min(c.min, n.rank), max(c.max, n.rank), c.n+1
 		}
@@ -557,35 +559,29 @@ func (l *layout) expand() {
 		}
 		mid := a.rank + (b.rank-a.rank)/2
 		if b.rank-a.rank > 2 && a.n.shape == diamond {
-			mid = a.rank + 1 // the answer belongs next to the question
+			mid = a.rank + 1
 		}
 		prev := a
 		cl := common(a.cl, b.cl)
 		for r := a.rank + 1; r < b.rank; r++ {
-			s := &slot{e: e, rank: r, main: 1, size: 1, cl: cl}
+			var s *slot
 			if len(e.lines) > 0 && r == mid {
-				s.label = true
-				s.main, s.size = len(e.lines), maxWidth(e.lines)+2
-				if s.size%2 == 0 {
-					s.size++
-				}
-				if l.across {
-					s.main, s.size = maxWidth(e.lines)+2, len(e.lines)|1
-				}
+				s = l.labelSlot(e, cl, r)
+			} else {
+				s = edgeSlot(e, cl, r)
 			}
 			join(prev, add(s), e)
 			prev = s
 		}
 		join(prev, b, e)
 	}
-	// Keep a group's column open in ranks where it has nothing.
 	for _, c := range g.clusters {
 		if c.n == 0 {
 			continue
 		}
 		for r := c.min; r <= c.max; r++ {
 			if !slices.ContainsFunc(l.ranks[r], func(s *slot) bool { return within(s.cl, c) }) {
-				add(&slot{rank: r, cl: c, size: 1})
+				add(groupSpacer(c, r))
 			}
 		}
 	}
@@ -615,7 +611,6 @@ func common(a, b *cluster) *cluster {
 	return nil
 }
 
-// order arranges each rank so that few edges cross, and groups stay together.
 func (l *layout) order() {
 	index := func() {
 		for _, r := range l.ranks {
@@ -624,7 +619,6 @@ func (l *layout) order() {
 			}
 		}
 	}
-	// Start from a walk along the edges, which keeps trees tidy.
 	seen := map[*slot]int{}
 	var walk func(*slot)
 	walk = func(s *slot) {
@@ -648,7 +642,7 @@ func (l *layout) order() {
 	l.group()
 	best, bestN := l.snapshot(), l.crossings()
 	passes := 16
-	if len(l.links) > 300 { // good enough, soon enough
+	if len(l.links) > 300 {
 		passes = 4
 	}
 	for pass := 0; pass < passes && bestN > 0; pass++ {
@@ -704,7 +698,6 @@ func (l *layout) snapshot() [][]*slot {
 	return out
 }
 
-// group makes groups contiguous, in the same order in every rank.
 func (l *layout) group() {
 	mean := map[*cluster]float64{}
 	count := map[*cluster]float64{}
@@ -726,7 +719,6 @@ func (l *layout) group() {
 			at[s] = (float64(i) + 0.5) / float64(len(r))
 		}
 		slices.SortStableFunc(r, func(a, b *slot) int {
-			// Compare the outermost groups the two don't share.
 			top := common(a.cl, b.cl)
 			ka, kb := at[a], at[b]
 			ca, cb := below(a.cl, top), below(b.cl, top)
@@ -764,9 +756,8 @@ func (l *layout) crossings() int {
 	return n
 }
 
-// crossingsInto counts crossings between a rank and the one before it.
 func crossingsInto(r []*slot) int {
-	var ends []float64 // of links, by where they arrive
+	var ends []float64
 	n := 0
 	for _, s := range r {
 		from := len(ends)
@@ -782,7 +773,6 @@ func crossingsInto(r []*slot) int {
 	return n
 }
 
-// swap exchanges neighbors while that removes crossings.
 func (l *layout) swap() {
 	around := func(i int) int {
 		n := crossingsInto(l.ranks[i])
@@ -816,14 +806,12 @@ func (l *layout) swap() {
 	}
 }
 
-// token is a slot, or the outline of a group, in the order of a rank.
 type token struct {
-	v    int
-	edge bool // an outline
-	s    *slot
+	positionIndex int
+	edge          bool
+	s             *slot
 }
 
-// tokens writes a rank as a row of slots and group outlines.
 func tokens(r []*slot) []token {
 	var row []token
 	var open []*cluster
@@ -837,24 +825,42 @@ func tokens(r []*slot) []token {
 			keep++
 		}
 		for k := len(open) - 1; k >= keep; k-- {
-			row = append(row, token{v: open[k].right, edge: true})
+			row = append(row, token{positionIndex: open[k].right, edge: true})
 		}
 		open = open[:keep]
 		for _, c := range chain[keep:] {
-			row = append(row, token{v: c.left, edge: true})
+			row = append(row, token{positionIndex: c.left, edge: true})
 			open = append(open, c)
 		}
-		row = append(row, token{v: s.v, s: s})
+		row = append(row, token{positionIndex: s.positionIndex, s: s})
 	}
 	for k := len(open) - 1; k >= 0; k-- {
-		row = append(row, token{v: open[k].right, edge: true})
+		row = append(row, token{positionIndex: open[k].right, edge: true})
 	}
 	return row
 }
 
-// place finds each slot's position across the ranks.
 func (l *layout) place() {
-	side := 1 // between a group's outline and what it holds
+	before, after := l.spacingConstraints()
+	topo := l.sorted(before, after)
+	l.pos = make([]int, len(l.size))
+	for _, v := range topo {
+		for _, k := range before[v] {
+			l.pos[v] = max(l.pos[v], l.pos[k.from]+k.distance)
+		}
+	}
+	l.alignPositions(topo, before, after)
+	l.normalizePositions()
+}
+
+func (l *layout) spacingConstraints() (before, after [][]constraint) {
+	before = make([][]constraint, len(l.size))
+	after = make([][]constraint, len(l.size))
+	add := func(k constraint) {
+		before[k.to] = append(before[k.to], k)
+		after[k.from] = append(after[k.from], k)
+	}
+	side := 1
 	if !l.across {
 		side = 2
 	}
@@ -874,168 +880,174 @@ func (l *layout) place() {
 			}
 			size, offA, offB := 1, 0, 0
 			if a.s != nil {
-				size, offA = a.s.size, a.s.off
+				size, offA = a.s.size, a.s.offset
 			}
 			if b.s != nil {
-				offB = b.s.off
+				offB = b.s.offset
 			}
-			l.cons = append(l.cons, constraint{a.v, b.v, offA + size + gap - offB})
+			add(constraint{a.positionIndex, b.positionIndex, offA + size + gap - offB})
 		}
 	}
 	for _, c := range l.g.clusters {
-		if c.n > 0 && !l.across && c.title != "" { // the title must fit the outline
-			l.cons = append(l.cons, constraint{c.left, c.right, width(c.title) + 5})
+		if c.n > 0 && !l.across && c.title != "" {
+			add(constraint{c.left, c.right, width(c.title) + 5})
 		}
 	}
 
-	// Start with everything as far left as it goes, then let each variable
-	// drift to where its neighbors want it.
-	n := len(l.size)
-	l.pos = make([]int, n)
-	before, after := make([][]constraint, n), make([][]constraint, n)
-	for _, k := range l.cons {
-		before[k.b] = append(before[k.b], k)
-		after[k.a] = append(after[k.a], k)
+	return before, after
+}
+
+func (l *layout) clusterBoundary(c *cluster, v int, before, after [][]constraint) (int, bool) {
+	left, right := c.left, c.right
+	low, high, least := 1<<30, -1, 0
+	for _, k := range after[left] {
+		if k.to == right {
+			least = max(least, k.distance)
+			continue
+		}
+		low = min(low, l.pos[k.to]-k.distance)
 	}
-	topo := l.sorted(before, after)
-	for _, v := range topo {
-		for _, k := range before[v] {
-			l.pos[v] = max(l.pos[v], l.pos[k.a]+k.d)
+	for _, k := range before[right] {
+		if k.from != left {
+			high = max(high, l.pos[k.from]+k.distance)
 		}
 	}
+	if low == 1<<30 || high < 0 {
+		return 0, false
+	}
+	spare := max(least-(high-low), 0)
+	if v == left {
+		return low - spare/2, true
+	}
+	return high + (spare - spare/2), true
+}
+
+func (l *layout) neighborTargets(targets []int, slots []*slot) []int {
+	pull := func(s, o *slot, k *link) {
+		if o.positionIndex == s.positionIndex {
+			return
+		}
+		weight := 3
+		if k.e.back || k.e.hidden {
+			weight = 1
+		} else if s.n != nil && o.n == nil && !o.label {
+			weight = 2
+		}
+		for range weight {
+			targets = append(targets, l.center(o)-s.offset-s.size/2)
+		}
+	}
+	for _, s := range slots {
+		for _, k := range s.in {
+			pull(s, k.from, k)
+		}
+		for _, k := range s.out {
+			pull(s, k.to, k)
+		}
+	}
+	return targets
+}
+
+func onlyBackEdges(slots []*slot) bool {
+	for _, s := range slots {
+		if s.e == nil || !s.e.back {
+			return false
+		}
+	}
+	return len(slots) > 0
+}
+
+func (l *layout) alignPositions(topo []int, before, after [][]constraint) {
+	n := len(l.size)
 	slots := make([][]*slot, n)
 	for _, r := range l.ranks {
 		for _, s := range r {
-			slots[s.v] = append(slots[s.v], s)
+			slots[s.positionIndex] = append(slots[s.positionIndex], s)
 		}
 	}
-	lefts, rights := map[int]bool{}, map[int]bool{}
+	boundaries := make(map[int]*cluster)
 	for _, c := range l.g.clusters {
 		if c.n > 0 {
-			lefts[c.left], rights[c.right] = true, true
+			boundaries[c.left], boundaries[c.right] = c, c
 		}
 	}
-	var at []int
-	want := func(v int) (int, bool) {
-		switch {
-		case lefts[v] || rights[v]: // hug the content, and center it under a long title
-			left, right := v, v+1
-			if rights[v] {
-				left, right = v-1, v
-			}
-			low, high, least := 1<<30, -1, 0
-			for _, k := range after[left] {
-				if k.b == right {
-					least = max(least, k.d)
-					continue
-				}
-				low = min(low, l.pos[k.b]-k.d)
-			}
-			for _, k := range before[right] {
-				if k.a != left {
-					high = max(high, l.pos[k.a]+k.d)
-				}
-			}
-			if low == 1<<30 || high < 0 {
-				return 0, false
-			}
-			spare := max(least-(high-low), 0)
-			if v == left {
-				return low - spare/2, true
-			}
-			return high + (spare - spare/2), true
+	var targets []int
+	preferredPosition := func(v int) (int, bool) {
+		if c := boundaries[v]; c != nil {
+			return l.clusterBoundary(c, v, before, after)
 		}
-		// The middle of everything it connects to. What the reader follows
-		// first, the direct way forward, counts for more.
-		at = at[:0]
-		pull := func(s, o *slot, k *link) {
-			if o.v == v {
-				return
-			}
-			n := 3
-			if k.e.back || k.e.hidden {
-				n = 1
-			} else if s.n != nil && o.n == nil && !o.label {
-				n = 2
-			}
-			for range n {
-				at = append(at, l.center(o)-s.off-s.size/2)
-			}
+		targets = l.neighborTargets(targets[:0], slots[v])
+		if len(targets) == 0 {
+			return 0, false
 		}
-		for _, s := range slots[v] {
-			for _, k := range s.in {
-				pull(s, k.from, k)
-			}
-			for _, k := range s.out {
-				pull(s, k.to, k)
-			}
+		slices.Sort(targets)
+		middle := len(targets) / 2
+		if len(targets)%2 == 0 {
+			return (targets[middle-1] + targets[middle]) / 2, true
 		}
-		if len(at) == 0 {
-			return l.pos[v], false
-		}
-		slices.Sort(at)
-		mid := at[len(at)/2]
-		if len(at)%2 == 0 {
-			mid = (at[len(at)/2-1] + at[len(at)/2]) / 2
-		}
-		return mid, true
+		return targets[middle], true
 	}
-	// Lines that run backwards make room for the ones the reader follows first.
-	minor := func(v int) bool {
-		for _, s := range slots[v] {
-			if s.e == nil || !s.e.back {
-				return false
-			}
-		}
-		return len(slots[v]) > 0
-	}
-	settle := 60
+	passes := 60
 	if n > 1500 {
-		settle = 12
+		passes = 12
 	}
-	for pass := range settle {
+	for pass := range passes {
 		for i := range topo {
 			v := topo[i]
 			if pass%2 == 0 {
 				v = topo[len(topo)-1-i]
 			}
-			to, ok := want(v)
+			to, ok := preferredPosition(v)
 			if !ok {
 				continue
 			}
-			if minor(v) {
+			if onlyBackEdges(slots[v]) {
+				const maxShift = 40
 				for _, k := range before[v] {
-					if t, ok := want(k.a); ok && !minor(k.a) && t+k.d > to && t+k.d-to < 40 {
-						to = t + k.d
+					target, ok := preferredPosition(k.from)
+					shift := target + k.distance - to
+					if ok && !onlyBackEdges(slots[k.from]) && shift > 0 && shift < maxShift {
+						to += shift
 					}
 				}
 				for _, k := range after[v] {
-					if t, ok := want(k.b); ok && !minor(k.b) && t-k.d < to && to-t+k.d < 40 {
-						to = t - k.d
+					target, ok := preferredPosition(k.to)
+					shift := to - (target - k.distance)
+					if ok && !onlyBackEdges(slots[k.to]) && shift > 0 && shift < maxShift {
+						to -= shift
 					}
 				}
 			}
-			low, high := -1<<30, 1<<30
-			if l.pinned {
-				low = 0
-			}
-			for _, k := range before[v] {
-				low = max(low, l.pos[k.a]+k.d)
-			}
-			for _, k := range after[v] {
-				high = min(high, l.pos[k.b]-k.d)
-			}
-			l.pos[v] = max(min(to, high), low)
+			l.pos[v] = l.clampPosition(to, before[v], after[v])
 		}
 	}
+}
+
+func (l *layout) clampPosition(to int, before, after []constraint) int {
+	low, high := -1<<30, 1<<30
+	if l.pinned {
+		low = 0
+	}
+	for _, k := range before {
+		low = max(low, l.pos[k.from]+k.distance)
+	}
+	for _, k := range after {
+		high = min(high, l.pos[k.to]-k.distance)
+	}
+	return max(min(to, high), low)
+}
+
+func (l *layout) normalizePositions() {
 	low := 1 << 30
 	for _, r := range l.ranks {
 		for _, s := range r {
 			low = min(low, l.start(s))
 		}
 	}
-	for v := range lefts {
-		low = min(low, l.pos[v])
+	for _, c := range l.g.clusters {
+		if c.n > 0 {
+			low = min(low, l.pos[c.left])
+		}
 	}
 	for v := range l.pos {
 		l.pos[v] -= low
@@ -1045,16 +1057,16 @@ func (l *layout) place() {
 			l.breadth = max(l.breadth, l.start(s)+s.size)
 		}
 	}
-	for v := range rights {
-		l.breadth = max(l.breadth, l.pos[v]+1)
+	for _, c := range l.g.clusters {
+		if c.n > 0 {
+			l.breadth = max(l.breadth, l.pos[c.right]+1)
+		}
 	}
 }
 
-func (l *layout) start(s *slot) int  { return l.pos[s.v] + s.off }
+func (l *layout) start(s *slot) int  { return l.pos[s.positionIndex] + s.offset }
 func (l *layout) center(s *slot) int { return l.start(s) + s.size/2 }
 
-// straighten makes the stretches of a long edge share one variable, so that it
-// runs in one line. Where that contradicts the order of a rank, it stays as is.
 func (l *layout) straighten() {
 	chains := map[*edge][]*slot{}
 	var order []*edge
@@ -1068,7 +1080,6 @@ func (l *layout) straighten() {
 			}
 		}
 	}
-	// The order of each rank says which variable must be left of which.
 	next := map[int]map[int]int{}
 	link := func(a, b, n int) {
 		if next[a] == nil {
@@ -1087,23 +1098,23 @@ func (l *layout) straighten() {
 				at[t.s] = i
 			}
 			if i > 0 {
-				link(rows[k][i-1].v, t.v, 1)
+				link(rows[k][i-1].positionIndex, t.positionIndex, 1)
 			}
 		}
 	}
 	move := func(s *slot, v int) {
 		r, i := rows[s.rank], at[s]
 		if i > 0 {
-			link(r[i-1].v, s.v, -1)
-			link(r[i-1].v, v, 1)
+			link(r[i-1].positionIndex, s.positionIndex, -1)
+			link(r[i-1].positionIndex, v, 1)
 		}
 		if i+1 < len(r) {
-			link(s.v, r[i+1].v, -1)
-			link(v, r[i+1].v, 1)
+			link(s.positionIndex, r[i+1].positionIndex, -1)
+			link(v, r[i+1].positionIndex, 1)
 		}
-		s.v, r[i].v = v, v
+		s.positionIndex, r[i].positionIndex = v, v
 	}
-	reaches := func(from, to int) bool { // along the order, without the first step
+	reaches := func(from, to int) bool {
 		seen := map[int]bool{}
 		stack := []int{from}
 		for len(stack) > 0 {
@@ -1128,19 +1139,19 @@ func (l *layout) straighten() {
 			wide = max(wide, s.size/2)
 		}
 		for _, s := range chains[e][1:] {
-			was := s.v
-			if reaches(head.v, s.v) || reaches(s.v, head.v) {
+			was := s.positionIndex
+			if reaches(head.positionIndex, s.positionIndex) || reaches(s.positionIndex, head.positionIndex) {
 				head = s
 				continue
 			}
-			move(s, head.v)
-			if reaches(head.v, head.v) {
+			move(s, head.positionIndex)
+			if reaches(head.positionIndex, head.positionIndex) {
 				move(s, was)
 				head = s
 			}
 		}
 		for _, s := range chains[e] {
-			s.off = wide - s.size/2
+			s.offset = wide - s.size/2
 		}
 	}
 }
@@ -1156,7 +1167,7 @@ func (l *layout) sorted(before, after [][]constraint) []int {
 	}
 	done := make([]bool, n)
 	for len(out) < n {
-		if len(queue) == 0 { // groups that can't be told apart: break the knot
+		if len(queue) == 0 {
 			for v := range n {
 				if !done[v] {
 					queue = append(queue, v)
@@ -1172,8 +1183,8 @@ func (l *layout) sorted(before, after [][]constraint) []int {
 		done[v] = true
 		out = append(out, v)
 		for _, k := range after[v] {
-			if degree[k.b]--; degree[k.b] == 0 {
-				queue = append(queue, k.b)
+			if degree[k.to]--; degree[k.to] == 0 {
+				queue = append(queue, k.to)
 			}
 		}
 	}

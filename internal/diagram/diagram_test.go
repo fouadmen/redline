@@ -46,6 +46,43 @@ func TestDrawings(t *testing.T) {
      ┌─┴─┐
      │ B │
      └───┘`},
+		{"activation and alternatives", "sequenceDiagram\nactivate A\nalt ok\nA<<->>B: ask\nelse no\nB--xA: fail\nend\ndeactivate A", `
+    ┌───┐   ┌───┐
+    │ A │   │ B │
+    └─┬─┘   └─┬─┘
+      ┆       ┆
+  ╭─ alt  ok ───────╮
+  │   ┃       ┆     │
+  │   ┃  ask  ┆     │
+  │   ├◀─────▶┆     │
+  ├╌ no ╌╌╌╌╌╌╌╌╌╌╌╌┤
+  │   ┃       ┆     │
+  │   ┃ fail  ┆     │
+  │   ┃✕┄┄┄┄┄┄┤     │
+  ╰─────────────────╯
+      ┆       ┆
+    ┌─┴─┐   ┌─┴─┐
+    │ A │   │ B │
+    └───┘   └───┘`},
+		{"cycle through a titled group", "graph TD\nsubgraph cluster[Wide group title]\nA-->B\nA-->C\nend\nB-->D\nC-->D\nD-->A", `
+╭─ Wide group title ─╮
+│                    │
+│           ┌───┐    │
+│           │ A │    │
+│           └┬──┘    │
+│            │ ▲     │
+│      ╭─────┤ ╰────────╮
+│      ▼     ▼       │  │
+│   ┌───┐   ┌───┐    │  │
+│   │ B │   │ C │    │  │
+│   └─┬─┘   └─┬─┘    │  │
+│     │       │      │  │
+╰─────│───────│──────╯  │
+      ╰─────╮ │ ╭───────╯
+            ▼ ▼ │
+           ┌────┴┐
+           │  D  │
+           └─────┘`},
 		{"a conversation", "sequenceDiagram\nA->>B: hi\nB-->>A: yo", `
 ┌───┐  ┌───┐
 │ A │  │ B │
@@ -114,7 +151,6 @@ func TestASCII(t *testing.T) {
 	}
 }
 
-// missing returns letters of the labels that the drawing doesn't show.
 func missing(src string, c *Canvas) string {
 	lines := statements(src)
 	if len(lines) == 0 {
@@ -198,4 +234,47 @@ func FuzzASCII(f *testing.F) {
 			t.Fatalf("%d rows of %d", c.H, len(lines))
 		}
 	})
+}
+
+func TestGroupedEdgeLabels(t *testing.T) {
+	for _, direction := range []string{"TD", "LR"} {
+		c, err := Mermaid("graph "+direction+"\nsubgraph group\nA-->B-->C\nend\nA-->|even|C", 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, label := range []string{"group", "A", "B", "C", "even"} {
+			if strings.Count(c.String(), label) != 1 {
+				t.Errorf("%s lost or repeated %q\n%s", direction, label, c)
+			}
+		}
+	}
+}
+
+func TestSequenceSpacing(t *testing.T) {
+	src := `sequenceDiagram
+actor A
+participant B
+autonumber
+Note left of A: left
+Note over A: first
+Note right of A: middle
+Note left of B: between
+Note over B: last
+Note over A,B: both
+Note right of B: right
+A->>+B: run
+B->>B: self
+B-->>-A: done`
+	for _, width := range []int{24, 100} {
+		c, err := Mermaid(src, width)
+		if err != nil {
+			t.Fatal(err)
+		}
+		drawing := c.String()
+		for _, text := range []string{"left", "first", "middle", "between", "last", "both", "right", "1. run", "2. self", "3. done", "▶┃", "┃◀─╯"} {
+			if !strings.Contains(drawing, text) {
+				t.Errorf("missing %q at width %d\n%s", text, width, drawing)
+			}
+		}
+	}
 }

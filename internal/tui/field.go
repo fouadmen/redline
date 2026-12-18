@@ -5,12 +5,11 @@ import (
 	"unicode"
 )
 
-// field is editable text.
 type field struct {
 	text []rune
 	cur  int
-	past []saved // for undo
-	lone bool    // a single line
+	past []saved
+	lone bool
 }
 
 type saved struct {
@@ -58,7 +57,6 @@ func (f *field) remove(from, to int) {
 	f.cur = from
 }
 
-// back returns where the character before i starts.
 func (f *field) back(i int) int {
 	if i <= 0 {
 		return 0
@@ -120,7 +118,6 @@ func (f *field) lineEnd() int {
 	return i
 }
 
-// rows splits the text into rows of at most w columns. Each is a range of runes.
 func (f *field) rows(w int) [][2]int {
 	var out [][2]int
 	w = max(w, 2)
@@ -154,11 +151,10 @@ func (f *field) rows(w int) [][2]int {
 	return append(out, [2]int{from, len(f.text)})
 }
 
-// place returns the row and the column of the cursor.
 func (f *field) place(rows [][2]int) (row, col int) {
 	for i, r := range rows {
 		if f.cur >= r[0] && (f.cur <= r[1]) {
-			row = i // the later of two rows that share an end
+			row = i
 		}
 	}
 	return row, width(string(f.text[rows[row][0]:f.cur]))
@@ -183,7 +179,6 @@ func (f *field) vertical(dir, w int) {
 	f.cur = i
 }
 
-// key edits the text. It reports whether it knew the key.
 func (f *field) key(k string, w int) bool {
 	switch k {
 	case "space":
@@ -229,7 +224,6 @@ func (f *field) key(k string, w int) bool {
 	return true
 }
 
-// draw returns the rows that fit in h, and where the cursor is among them.
 func (f *field) draw(w, h int, st style) (out []line, cx, cy int) {
 	rows := f.rows(w)
 	row, col := f.place(rows)

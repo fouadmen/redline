@@ -12,7 +12,6 @@ import (
 	"redline/internal/review"
 )
 
-// folder makes a folder of Markdown files and opens it the way "redline DIR" does.
 func folder(t testing.TB, w, h int) (*model, string) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("REX_BLOCK", "")
@@ -67,7 +66,6 @@ func TestFolderTree(t *testing.T) {
 	if !tr.shown || !tr.focus || !m.docked() {
 		t.Fatalf("shown %v, focus %v, docked %v", tr.shown, tr.focus, m.docked())
 	}
-	// Folders first, a folder holding only a folder is one row, and it all fits so it is all open.
 	want := "docs/design\n api.md\n arch.md\nnotes\n deep/x\n  y.md\n a.md\n b.md\nREADME.md"
 	if got := names(tr); got != want {
 		t.Fatalf("rows:\n%s\nwant:\n%s", got, want)
@@ -83,7 +81,6 @@ func TestFolderTree(t *testing.T) {
 		t.Fatalf("no tree on screen:\n%s", v)
 	}
 
-	// Moving over a file shows it, but isn't a look that later edits are compared with.
 	start := m.path
 	tr.cur = tr.find("api.md")
 	press(m, "j")
@@ -95,7 +92,6 @@ func TestFolderTree(t *testing.T) {
 	if r, _ := review.Load(arch); r.Baseline != nil {
 		t.Fatal("passing over a file kept a baseline")
 	}
-	// Enter opens it: the keys go to the text, and esc goes back.
 	press(m, "enter")
 	work(m)
 	if tr.focus || !tr.shown {
@@ -113,13 +109,11 @@ func TestFolderTree(t *testing.T) {
 		t.Fatalf("esc went to %s, not back to %s", m.path, start)
 	}
 
-	// f comes back to the file that is open.
 	press(m, "f")
 	if !tr.focus || tr.current().path != start {
 		t.Fatalf("f: focus %v on %v", tr.focus, tr.current())
 	}
 
-	// Folding: h goes up to the folder, then closes it. l opens it again.
 	tr.cur = tr.find("y.md")
 	press(m, "h")
 	if tr.current().name != "deep/x" {
@@ -134,7 +128,6 @@ func TestFolderTree(t *testing.T) {
 		t.Fatal("l didn't open the folder")
 	}
 
-	// A filter keeps the files that match and the folders they are in, and shows the first.
 	tr.expanded[filepath.Join(dir, "notes")] = false
 	tr.refill()
 	press(m, "/", "b.m")
@@ -153,7 +146,6 @@ func TestFolderTree(t *testing.T) {
 	press(m, "enter", "j", "k", "h", "l", "g", "G", "esc")
 	check(t, m, "empty filter")
 
-	// A file written meanwhile shows up when the folder is read again.
 	os.WriteFile(filepath.Join(dir, "notes/new.md"), []byte("# New\n"), 0o600)
 	m.scan(0)
 	work(m)
@@ -161,7 +153,6 @@ func TestFolderTree(t *testing.T) {
 		t.Fatalf("no new file:\n%s", names(tr))
 	}
 
-	// f hides the tree, and the text takes the room back.
 	press(m, "f")
 	if tr.shown || tr.focus || m.dockW() != 0 || m.treeEdge() != 0 {
 		t.Fatal("f didn't hide the tree")
@@ -182,7 +173,7 @@ func TestFolderMouse(t *testing.T) {
 	if tr.find("a.md") >= 0 || !tr.focus {
 		t.Fatal("a click on a folder didn't close it")
 	}
-	m.event(event{mouse: "press", x: 100, y: 10}) // on the text
+	m.event(event{mouse: "press", x: 100, y: 10})
 	if tr.focus {
 		t.Fatal("a click on the text left the keys in the tree")
 	}
@@ -190,7 +181,6 @@ func TestFolderMouse(t *testing.T) {
 	check(t, m, "wheel")
 }
 
-// In a narrow pane the tree lies over the text, and goes once you choose.
 func TestFolderNarrow(t *testing.T) {
 	m, _ := folder(t, 80, 24)
 	tr := m.tree
@@ -208,7 +198,6 @@ func TestFolderNarrow(t *testing.T) {
 	}
 }
 
-// At any size the tree and the text stay apart and nothing runs off the edge.
 func TestFolderSizes(t *testing.T) {
 	m, _ := folder(t, 170, 40)
 	for _, h := range []int{4, 9, 30} {
@@ -231,7 +220,7 @@ func TestFolderMonkey(t *testing.T) {
 		for range 200 {
 			k := keys[rnd.IntN(len(keys))]
 			if k == "q" || k == "e" || k == "c" && m.tree.filter == nil {
-				continue // quitting, the editor and comments are tested elsewhere
+				continue
 			}
 			if rnd.IntN(30) == 0 {
 				m.resize(24+rnd.IntN(200), 6+rnd.IntN(40))
@@ -246,7 +235,6 @@ func TestFolderMonkey(t *testing.T) {
 	}
 }
 
-// Moving through the folder shows each file. That has to keep up with a held key.
 func BenchmarkFolderMove(b *testing.B) {
 	b.Run("270 lines", func(b *testing.B) { benchMove(b, 12) })
 	b.Run("5500 lines", func(b *testing.B) { benchMove(b, 250) })

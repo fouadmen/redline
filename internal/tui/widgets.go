@@ -4,17 +4,16 @@ import (
 	"strings"
 )
 
-// editor is the box for writing a comment.
 type editor struct {
 	title string
 	hints []hint
 	f     *field
-	multi bool   // Enter adds a line. Otherwise it saves.
-	start string // to notice unsaved text
-	armed bool   // Esc was pressed once
+	multi bool
+	start string
+	armed bool
 	save  func(text string) cmd
-	tab   func() cmd // optional
-	w     int        // columns for text, as last drawn
+	tab   func() cmd
+	w     int
 }
 
 func (m *model) newEditor(title, value string, multi bool, save func(string) cmd) *editor {
@@ -30,7 +29,6 @@ func (m *model) newEditor(title, value string, multi bool, save func(string) cmd
 func (e *editor) changed() bool { return strings.TrimSpace(e.value()) != strings.TrimSpace(e.start) }
 func (e *editor) value() string { return strings.TrimRight(e.f.String(), " \n") }
 
-// height is how many rows of text to show.
 func (e *editor) height(h int) int {
 	want := 3
 	if e.multi {
@@ -39,14 +37,12 @@ func (e *editor) height(h int) int {
 	return max(min(max(len(e.f.rows(e.w))+1, want), h/2, h-8), 1)
 }
 
-// choice is one row of a picker.
 type choice struct {
 	title, detail string
 	st            style
 	do            func() cmd
 }
 
-// picker is a list that narrows as you type.
 type picker struct {
 	title  string
 	f      *field
@@ -54,7 +50,7 @@ type picker struct {
 	shown  []int
 	cur    int
 	top    int
-	moved  func(i int) // called with each choice passed over, to show it
+	moved  func(i int)
 	cancel func()
 }
 
@@ -80,7 +76,6 @@ next:
 	}
 }
 
-// key handles a key. It reports whether the picker is finished.
 func (p *picker) key(k string) (done bool, c cmd) {
 	was := p.cur
 	last := max(len(p.shown)-1, 0)
@@ -117,7 +112,6 @@ func (p *picker) key(k string) (done bool, c cmd) {
 	return false, nil
 }
 
-// confirm asks before something that can't be undone.
 type confirm struct {
 	text string
 	yes  func() cmd

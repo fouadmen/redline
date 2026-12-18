@@ -20,7 +20,7 @@ func render(src string, w int) (*renderer, []unit, string) {
 			out = append(out, "")
 		}
 		for _, l := range u.lines {
-			out = append(out, strings.ReplaceAll(l.String(), pad, ""))
+			out = append(out, strings.ReplaceAll(l.String(), string(inlineCodePadding), ""))
 		}
 	}
 	return r, us, strings.Join(out, "\n")
@@ -53,7 +53,6 @@ func TestRender(t *testing.T) {
 	}
 }
 
-// Whatever the width, nothing may be cut off and no word may go missing.
 func TestRenderKeepsEverything(t *testing.T) {
 	files, _ := filepath.Glob("../../../docs/*.md")
 	more, _ := filepath.Glob("../../../temp_docs/*.md")
@@ -73,7 +72,6 @@ func TestRenderKeepsEverything(t *testing.T) {
 					}
 				}
 			}
-			// Tables interleave their cells, so compare the other blocks only.
 			for i, b := range r.doc.Blocks {
 				if b.Kind != mdparse.KParagraph && b.Kind != mdparse.KListItem {
 					continue

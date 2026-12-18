@@ -1,5 +1,3 @@
-// Command redline is a Markdown reviewer for the terminal. Read a document,
-// comment on it, and send the review to a coding agent in another Rex pane.
 package main
 
 import (
@@ -26,6 +24,7 @@ const usage = `Review Markdown in the terminal.
 
   redline [FILE|DIR]...          read and comment. Press ? inside for the keys
                                  a folder opens with its files on the left
+  pbpaste | redline             read Markdown from standard input
   redline --changed [DIR]        only files that changed since your last review
 
 For agents and scripts:
@@ -154,8 +153,6 @@ func run(args []string) error {
 	return open(args)
 }
 
-// author names whoever runs a command. People use the reviewer itself, so a
-// command comes from an agent unless REDLINE_AUTHOR says otherwise.
 func author() string {
 	if a := os.Getenv("REDLINE_AUTHOR"); a != "" {
 		return a
@@ -228,7 +225,6 @@ func lint(files []string) error {
 	return nil
 }
 
-// blocks lists what can be commented on.
 func blocks(file string) error {
 	_, d, _, err := load(file)
 	if err != nil {
@@ -247,12 +243,10 @@ func blocks(file string) error {
 	return printJSON(map[string]any{"blocks": out})
 }
 
-// send delivers the new comments without opening the reviewer.
 func send(args []string) error {
 	fs := flag.NewFlagSet("send", flag.ContinueOnError)
 	to := fs.String("to", "", "the Rex block of the agent")
 	note := fs.String("note", "", "text to put above the comments")
-	// The file may come before the flags.
 	file := ""
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		file, args = args[0], args[1:]
@@ -275,7 +269,7 @@ func send(args []string) error {
 		return errors.New("there is nothing new to send")
 	}
 	text, name := r.Export(src, *note, cs), "the agent that asked for it"
-	if review.Asked(file) { // it waits for exactly this, so --to doesn't matter
+	if review.Asked(file) {
 		err = review.Submit(file, text)
 	} else {
 		var a rex.Agent
@@ -294,8 +288,6 @@ func send(args []string) error {
 	return nil
 }
 
-// target finds the agent in a block. Without one, the only agent in this
-// session will do.
 func target(block string) (rex.Agent, error) {
 	agents, err := rex.Agents()
 	if err != nil {
@@ -319,7 +311,6 @@ func target(block string) (rex.Agent, error) {
 	return here[0], nil
 }
 
-// ask opens a file for review and waits until the review is sent.
 func ask(args []string) error {
 	fs := flag.NewFlagSet("ask", flag.ContinueOnError)
 	timeout := fs.Duration("timeout", 0, "give up after this long, such as 9m. The default waits forever")
@@ -359,8 +350,6 @@ func ask(args []string) error {
 	})
 }
 
-// open starts the reviewer, or prints the rendered files when the output is
-// not a terminal.
 func open(args []string) error {
 	fs := flag.NewFlagSet("redline", flag.ContinueOnError)
 	fs.Usage = func() { fmt.Fprint(os.Stderr, usage) }
@@ -373,6 +362,17 @@ func open(args []string) error {
 		return err
 	}
 	paths := fs.Args()
+	if len(paths) == 0 && !*changed && !term.IsTerminal(os.Stdin.Fd()) {
+		if term.IsTerminal(os.Stdout.Fd()) {
+			return tui.RunStdin()
+		}
+		src, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			return err
+		}
+		_, err = io.WriteString(os.Stdout, tui.Render(string(src), 100))
+		return err
+	}
 	if len(paths) == 0 {
 		paths = []string{"."}
 	}

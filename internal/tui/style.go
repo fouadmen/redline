@@ -9,29 +9,32 @@ import (
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/rivo/uniseg"
+
+	"redline/internal/diagram"
 )
 
-// color is none (0), one of the terminal's own (1 to 256), or RGB with bit 24 set.
 type color int32
 
-func pal(i int) color { return color(i + 1) }
+const paletteBase color = 1
 
-func rgb(hex int32) color { return color(1<<24 | hex) }
+func pal(i int) color { return paletteBase + color(i) }
 
-func (c color) isRGB() bool { return c >= 1<<24 }
+func (c color) paletteIndex() int { return int(c - paletteBase) }
 
-// mix blends c into d. At 0 it is c, at 1 it is d. The terminal's own colors
-// can't be mixed, because only the terminal knows them.
+func rgb(hex int32) color { return color(diagram.RGBFlag | hex) }
+
+func (c color) isRGB() bool { return c >= diagram.RGBFlag }
+
 func (c color) mix(d color, t float64) color {
 	if !c.isRGB() || !d.isRGB() {
 		return c
 	}
-	out := color(1)
+	out := color(0)
 	for _, shift := range []int{16, 8, 0} {
 		a, b := float64(c>>shift&0xff), float64(d>>shift&0xff)
 		out = out<<8 | color(a+(b-a)*t+0.5)
 	}
-	return out
+	return rgb(int32(out))
 }
 
 type attr uint16
@@ -46,37 +49,36 @@ const (
 )
 
 type style struct {
-	fg, bg, line color // line colors the underline
+	fg, bg, line color
 	attr         attr
-	link         uint16 // index into links, 0 for none
+	link         uint16
 }
 
 func (s style) with(a attr) style { s.attr |= a; return s }
 func (s style) on(bg color) style { s.bg = bg; return s }
 func (s style) in(fg color) style { s.fg = fg; return s }
 
-// theme holds every color. Nothing else names one.
 type theme struct {
 	name, about string
 	dark        bool
-	plain       bool // the terminal's own colors
+	plain       bool
 
-	ground color // behind everything
-	panel  color // behind code
-	band   color // behind table headers
-	stripe color // behind every other table row
-	glow   color // behind what is selected
+	ground color
+	panel  color
+	band   color
+	stripe color
+	glow   color
 
 	text, bright, muted, faint color
 
-	gold, leaf         color // headings run from one to the other
-	link, code, chip   color // chip is behind inline code
+	gold, leaf         color
+	link, code, chip   color
 	red, amber, green  color
 	violet             color
-	key, str, num, typ color // in code
+	key, str, num, typ color
 	fn, note           color
 
-	hues [7]color // lines and nodes of diagrams. The last is for notes
+	hues [7]color
 }
 
 var themes = []*theme{
@@ -119,7 +121,6 @@ var themes = []*theme{
 	},
 }
 
-// severity returns the color of a kind of comment.
 func (t *theme) severity(s string) color {
 	switch s {
 	case "blocker":
@@ -136,7 +137,6 @@ func (t *theme) severity(s string) color {
 	return t.violet
 }
 
-// span is a run of text in one style, and line is a row of them.
 type span struct {
 	text string
 	st   style
@@ -179,7 +179,6 @@ func text(s string, st style) line {
 	return l
 }
 
-// blend writes text that runs from one color to another.
 func blend(s string, a, b color, st style) line {
 	var l line
 	if !a.isRGB() {
@@ -190,7 +189,6 @@ func blend(s string, a, b color, st style) line {
 	at := 0
 	for s != "" {
 		g, w := first(s)
-		// Steps of two columns look as smooth and cost half.
 		l.add(g, st.in(a.mix(b, float64(at&^1)/float64(total))))
 		s = s[len(g):]
 		at += w
@@ -198,15 +196,13 @@ func blend(s string, a, b color, st style) line {
 	return l
 }
 
-// simple reports whether a rune always takes one column and never joins others.
 func simple(r rune) bool {
 	return r >= 0x20 && r < 0x7f || r >= 0xa1 && r < 0x300 && r != 0xad || r >= 0x2010 && r <= 0x2027 || r >= 0x2190 && r < 0x21ff || r >= 0x2500 && r < 0x25fc
 }
 
-// first returns the first character of a string, as a reader sees it.
 func first(s string) (string, int) {
 	r, n := utf8.DecodeRuneInString(s)
-	if r == 0x1f { // pad
+	if r == inlineCodePadding {
 		return s[:1], 1
 	}
 	if simple(r) {
@@ -236,14 +232,12 @@ func width(s string) int {
 	return n
 }
 
-// clean removes control characters, so a document can't send escape sequences
-// to the terminal.
 func clean(s string) string {
 	for i := 0; i < len(s); i++ {
-		if c := s[i]; c < 0x20 && c != '\n' && c != 0x1f || c >= 0x7f {
+		if c := s[i]; c < 0x20 && c != '\n' && c != inlineCodePadding || c >= 0x7f {
 			out := make([]rune, 0, len(s))
 			for _, r := range s {
-				if r != '\n' && r != 0x1f && unicode.IsControl(r) {
+				if r != '\n' && r != inlineCodePadding && unicode.IsControl(r) {
 					r = '�'
 				}
 				out = append(out, r)
@@ -254,7 +248,6 @@ func clean(s string) string {
 	return s
 }
 
-// cut shortens text to w columns.
 func cut(s string, w int) string {
 	if width(s) <= w {
 		return s
@@ -270,10 +263,17 @@ func cut(s string, w int) string {
 	return s[:at] + "…"
 }
 
-// glyph is a character in four bytes, so that cells compare in one step. It
-// holds the UTF-8 itself, or for longer ones 0xff and a place in a table. Zero
-// is the second half of the wide character on its left.
 type glyph uint32
+
+const (
+	wideContinuation glyph = 0
+	longGlyphTag           = 0xff
+	maxLongGlyphs          = 1<<24 - 1
+)
+
+func indexedGlyph(index int) glyph { return glyph(index)<<8 | longGlyphTag }
+
+func (g glyph) longIndex() (int, bool) { return int(g >> 8), byte(g) == longGlyphTag }
 
 var longGlyphs = struct {
 	at    map[string]glyph
@@ -290,18 +290,18 @@ func glyphOf(s string) glyph {
 	}
 	g, ok := longGlyphs.at[s]
 	if !ok {
-		if len(longGlyphs.texts) >= 1<<24-1 {
+		if len(longGlyphs.texts) >= maxLongGlyphs {
 			return '?'
 		}
-		g = glyph(len(longGlyphs.texts))<<8 | 0xff
+		g = indexedGlyph(len(longGlyphs.texts))
 		longGlyphs.texts, longGlyphs.at[s] = append(longGlyphs.texts, s), g
 	}
 	return g
 }
 
 func (g glyph) append(b []byte) []byte {
-	if g&0xff == 0xff {
-		return append(b, longGlyphs.texts[g>>8]...)
+	if index, ok := g.longIndex(); ok {
+		return append(b, longGlyphs.texts[index]...)
 	}
 	for ; g != 0; g >>= 8 {
 		b = append(b, byte(g))
@@ -309,24 +309,21 @@ func (g glyph) append(b []byte) []byte {
 	return b
 }
 
-// cell is one column of the screen.
 type cell struct {
 	ch glyph
 	st style
 }
 
-// screen is what should be visible. flush sends only what changed since last time.
 type screen struct {
 	w, h          int
 	cells, shown  []cell
-	cursorX       int // where to show the cursor, or -1
+	cursorX       int
 	cursorY       int
 	buf           []byte
 	links         *linkTable
 	cursorVisible bool
 }
 
-// linkAt returns the link under a place on the screen, or "".
 func (s *screen) linkAt(x, y int) string {
 	if i := y*s.w + x; x >= 0 && x < s.w && i >= 0 && i < len(s.shown) {
 		return s.links.url(s.shown[i].st.link)
@@ -349,7 +346,7 @@ func (s *screen) fill(x0, y0, x1, y1 int, st style) {
 	}
 	top := s.cells[y0*s.w+x0 : y0*s.w+x1]
 	top[0] = cell{' ', st}
-	for n := 1; n < len(top); n *= 2 { // copying is faster than writing one by one
+	for n := 1; n < len(top); n *= 2 {
 		copy(top[n:], top[:n])
 	}
 	for y := y0 + 1; y < y1; y++ {
@@ -357,8 +354,6 @@ func (s *screen) fill(x0, y0, x1, y1 int, st style) {
 	}
 }
 
-// put writes a line at x,y and stops before column end. Spans without a
-// background keep what is there.
 func (s *screen) put(x, y int, l line, end int) {
 	if y < 0 || y >= s.h {
 		return
@@ -384,12 +379,12 @@ func (s *screen) put(x, y int, l line, end int) {
 				ch := glyph(' ')
 				if n > 1 {
 					ch = glyphOf(t[i : i+n])
-				} else if t[i] != 0x1f {
+				} else if t[i] != inlineCodePadding {
 					ch = glyph(t[i])
 				}
 				row[x] = cell{ch, st}
 				for k := 1; k < w; k++ {
-					row[x+k] = cell{0, st}
+					row[x+k] = cell{wideContinuation, st}
 				}
 			}
 			x += w
@@ -398,7 +393,6 @@ func (s *screen) put(x, y int, l line, end int) {
 	}
 }
 
-// shade changes the colors of an area.
 func (s *screen) shade(x0, y0, x1, y1 int, fn func(*style)) {
 	x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, s.w), min(y1, s.h)
 	for y := y0; y < y1; y++ {
@@ -408,10 +402,9 @@ func (s *screen) shade(x0, y0, x1, y1 int, fn func(*style)) {
 	}
 }
 
-// flush returns the bytes that bring the terminal up to date.
 func (s *screen) flush() []byte {
 	b := s.buf[:0]
-	b = append(b, "\x1b[?2026h"...) // show it all at once
+	b = append(b, "\x1b[?2026h"...)
 	if s.cursorVisible {
 		b = append(b, "\x1b[?25l"...)
 		s.cursorVisible = false
@@ -431,8 +424,8 @@ func (s *screen) flush() []byte {
 		if !fresh && slices.Equal(row, old) {
 			continue
 		}
-		at := -1     // where the terminal's cursor is in this row
-		blank := s.w // from here on there is nothing but background
+		at := -1
+		blank := s.w
 		for blank > 0 && row[blank-1].ch == ' ' && row[blank-1].st == row[s.w-1].st && row[blank-1].st.attr == 0 && row[blank-1].st.link == 0 {
 			blank--
 		}
@@ -441,7 +434,7 @@ func (s *screen) flush() []byte {
 				continue
 			}
 			c := row[x]
-			if c.ch == 0 { // its left half is sent with it
+			if c.ch == wideContinuation {
 				if x > 0 && row[x-1] == old[x-1] && at != x {
 					x--
 					c = row[x]
@@ -450,9 +443,9 @@ func (s *screen) flush() []byte {
 				}
 			}
 			if at != x {
-				if at >= 0 && x-at < 4 && x > at { // cheaper to repeat than to jump
+				if at >= 0 && x-at < 4 && x > at {
 					for k := at; k < x; k++ {
-						if row[k].ch != 0 {
+						if row[k].ch != wideContinuation {
 							b = s.sgr(b, &cur, row[k].st)
 							b = row[k].ch.append(b)
 						}
@@ -466,13 +459,13 @@ func (s *screen) flush() []byte {
 				}
 			}
 			b = s.sgr(b, &cur, c.st)
-			if c.ch == ' ' && x >= blank { // erasing the rest of a line is one short command
+			if c.ch == ' ' && x >= blank {
 				b = append(b, "\x1b[K"...)
 				break
 			}
 			b = c.ch.append(b)
 			at = x + 1
-			for at < s.w && row[at].ch == 0 {
+			for at < s.w && row[at].ch == wideContinuation {
 				at++
 			}
 			if at-x > 1 {
@@ -484,7 +477,7 @@ func (s *screen) flush() []byte {
 	if cur.link != 0 {
 		b = append(b, "\x1b]8;;\x1b\\"...)
 	}
-	s.shown, s.cells = s.cells, s.shown // every frame is drawn from scratch
+	s.shown, s.cells = s.cells, s.shown
 	if !changed {
 		b = b[:start]
 	}
@@ -545,10 +538,13 @@ func appendColor(b []byte, c color, low, high int, long string) []byte {
 		b = strconv.AppendInt(b, int64(c>>16&0xff), 10)
 		b = strconv.AppendInt(append(b, ';'), int64(c>>8&0xff), 10)
 		return strconv.AppendInt(append(b, ';'), int64(c&0xff), 10)
-	case c <= 8 && low > 0:
-		return strconv.AppendInt(append(b, ';'), int64(low+int(c)-1), 10)
-	case c <= 16 && low > 0:
-		return strconv.AppendInt(append(b, ';'), int64(high+int(c)-9), 10)
 	}
-	return strconv.AppendInt(append(append(b, long...), ";5;"...), int64(c-1), 10)
+	index := c.paletteIndex()
+	switch {
+	case index < 8 && low > 0:
+		return strconv.AppendInt(append(b, ';'), int64(low+index), 10)
+	case index < 16 && low > 0:
+		return strconv.AppendInt(append(b, ';'), int64(high+index-8), 10)
+	}
+	return strconv.AppendInt(append(append(b, long...), ";5;"...), int64(index), 10)
 }

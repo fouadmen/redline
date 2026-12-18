@@ -37,8 +37,8 @@ Ship it on Friday after the review.
 func TestSync(t *testing.T) {
 	line := func(s, sub string) int { return 1 + strings.Count(s[:strings.Index(s, sub)], "\n") }
 	for _, c := range []struct {
-		name, at, edit string // at: text commented on. edit: "old=>new", or a full text
-		want           string // text the comment ends up on, "" when lost
+		name, at, edit string
+		want           string
 		edited         bool
 	}{
 		{"unchanged", "We keep one", "", "We keep one", false},
@@ -65,7 +65,6 @@ func TestSync(t *testing.T) {
 			if !k.Lost || k.Start != n {
 				t.Errorf("%s: want lost at %d, got line %d lost=%v", c.name, n, k.Start, k.Lost)
 			}
-			// The text comes back, for example after a half-written save.
 			if r.Sync(mdparse.Parse(doc)); k.Lost {
 				t.Errorf("%s: still lost after the text came back", c.name)
 			}
@@ -77,7 +76,6 @@ func TestSync(t *testing.T) {
 	}
 }
 
-// A comment on one of several equal lines stays with the nearest one.
 func TestSyncDuplicates(t *testing.T) {
 	src := "- yes\n- no\n- yes\n- maybe\n- yes"
 	r := &Review{}
@@ -94,7 +92,7 @@ func TestStore(t *testing.T) {
 	os.WriteFile(f, []byte(doc), 0o600)
 	d := mdparse.Parse(doc)
 	var wg sync.WaitGroup
-	for range 20 { // the reviewer and agents write at the same time
+	for range 20 {
 		wg.Go(func() {
 			if _, err := Update(f, func(r *Review) error { r.Add(d, 3, 3, You, "?why", nil); return nil }); err != nil {
 				t.Error(err)
@@ -179,22 +177,22 @@ func TestLint(t *testing.T) {
 	dir := t.TempDir()
 	os.WriteFile(filepath.Join(dir, "other file.md"), []byte("# There\n<a id=\"spot\"></a>\n"), 0o600)
 	src := strings.Join([]string{
-		"# One",    // 1
-		"### Jump", // 2
-		"[ok](other%20file.md#there) [ok](other%20file.md#spot) [ok](#one) [ok](https://x.y/z)", // 3
-		"[a](gone.md) [b](other%20file.md#nope) [c](#nope)",                                     // 4
+		"# One",
+		"### Jump",
+		"[ok](other%20file.md#there) [ok](other%20file.md#spot) [ok](#one) [ok](https://x.y/z)",
+		"[a](gone.md) [b](other%20file.md#nope) [c](#nope)",
 		"",
-		"# Two", // 6
-		"TODO write this, not `TODO` in code, by <date> or <br> <file, line>", // 7
+		"# Two",
+		"TODO write this, not `TODO` in code, by <date> or <br> <file, line>",
 		"",
-		"![](x.png)", // 9
+		"![](x.png)",
 		"",
-		"| a | b |", // 11
+		"| a | b |",
 		"|---|---|",
-		"| `x|y` | z |", // 13
+		"| `x|y` | z |",
 		"",
-		"```",  // 15
-		"TODO", // never closed
+		"```",
+		"TODO",
 	}, "\n")
 	got := ""
 	for _, f := range Lint(filepath.Join(dir, "a.md"), mdparse.Parse(src)) {
@@ -254,7 +252,7 @@ func TestDocsChanged(t *testing.T) {
 	if got := changed(); got != "edited.md new é.md seen.md" {
 		t.Errorf("by Git: %s", got)
 	}
-	Delivered(seen, "b", nil) // your review counts for more than the last commit
+	Delivered(seen, "b", nil)
 	if got := changed(); got != "edited.md new é.md" {
 		t.Errorf("after a review: %s", got)
 	}
@@ -282,5 +280,22 @@ func TestExport(t *testing.T) {
 	}
 	if v := r.Verdict(doc + "x"); v != "changes requested" {
 		t.Error("an edit must void the approval, got", v)
+	}
+}
+
+func TestDeletionAnchors(t *testing.T) {
+	old := []string{"a", "b", "c"}
+	for i := range old {
+		newLines := slices.Delete(slices.Clone(old), i, i+1)
+		changes := Hunks(old, newLines)
+		if len(changes) != 1 {
+			t.Fatalf("removed %q, got %v", old[i], changes)
+		}
+		h := changes[0]
+		for line := 1; line <= len(old); line++ {
+			if h.Touches(line, line) != (line == i+1) {
+				t.Errorf("removed %q, wrong anchor at %d for %v", old[i], line, h)
+			}
+		}
 	}
 }

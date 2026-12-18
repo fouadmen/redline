@@ -10,10 +10,8 @@ import (
 	"strings"
 )
 
-// Mermaid draws a Mermaid diagram in at most maxW columns if it can. A diagram
-// that can't be narrower comes back wider.
 func Mermaid(src string, maxW int) (c *Canvas, err error) {
-	defer func() { // a diagram must never take the reader down
+	defer func() {
 		if r := recover(); r != nil {
 			c, err = nil, fmt.Errorf("this diagram is too unusual to draw: %v", r)
 		}
@@ -56,8 +54,6 @@ var reUnclosed = regexp.MustCompile(`[\[({|]"[^"]*$`)
 
 var reDirective = regexp.MustCompile(`(?s)%%\{.*?\}%%`)
 
-// statements splits the source into trimmed lines, without comments and front
-// matter. Indentation only matters to mind maps.
 func statements(src string) []string {
 	src = reDirective.ReplaceAllString(src, "")
 	if t := strings.TrimSpace(src); strings.HasPrefix(t, "---\n") {
@@ -66,7 +62,7 @@ func statements(src string) []string {
 		}
 	}
 	var out []string
-	open := "" // a quoted text that goes on
+	open := ""
 	for l := range strings.SplitSeq(src, "\n") {
 		l = strings.TrimSpace(l)
 		if open != "" {
@@ -90,13 +86,12 @@ var (
 	reCode   = regexp.MustCompile(`#(\w+);`)
 )
 
-// label cleans up text as written in a diagram.
 func label(s string) string {
 	s = strings.TrimSpace(s)
 	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
 		s = s[1 : len(s)-1]
 	}
-	if len(s) >= 2 && s[0] == '`' && s[len(s)-1] == '`' { // a Markdown string
+	if len(s) >= 2 && s[0] == '`' && s[len(s)-1] == '`' {
 		s = strings.NewReplacer("**", "", "__", "").Replace(s[1 : len(s)-1])
 	}
 	s = reBreak.ReplaceAllString(s, "\n")
@@ -121,11 +116,10 @@ func label(s string) string {
 	}, s))
 }
 
-// flow parses flowcharts.
 type flow struct {
 	g       *graph
 	stack   []*cluster
-	classes map[string][2]uint32 // fill and text colors
+	classes map[string][2]uint32
 	styles  map[string][2]uint32
 }
 
@@ -168,7 +162,6 @@ func direction(s string) string {
 	return "TB"
 }
 
-// splitOutside splits at sep, but not inside quotes or brackets.
 func splitOutside(s string, sep byte) []string {
 	var out []string
 	depth, from, quoted := 0, 0, false
@@ -265,7 +258,6 @@ func (f *flow) statement(s string) error {
 	return nil
 }
 
-// nodes reads "A & B[text]".
 func (f *flow) nodes(s string) ([]*node, string, error) {
 	var out []*node
 	for {
@@ -282,7 +274,6 @@ func (f *flow) nodes(s string) ([]*node, string, error) {
 	}
 }
 
-// Brackets and the shapes they stand for, longest first.
 var brackets = []struct {
 	open, close string
 	shape       shape
@@ -302,7 +293,7 @@ func (f *flow) node(s string) (*node, string, error) {
 	for i < len(rs) {
 		r := rs[i]
 		joins := (r == '-' || r == '.' || r == '/' || r == ':') && i > 0 && i+1 < len(rs) && isWord(rs[i-1]) && isWord(rs[i+1])
-		if r == '"' && i == 0 { // a quoted name
+		if r == '"' && i == 0 {
 			if j := strings.IndexByte(s[1:], '"'); j > 0 {
 				i = len([]rune(s[:j+2]))
 			}
@@ -365,7 +356,6 @@ func (f *flow) attributes(n *node, s string) {
 	}
 }
 
-// closing finds a closing bracket outside quotes.
 func closing(s, end string) int {
 	quoted := false
 	for i := 0; i < len(s); i++ {
@@ -380,11 +370,9 @@ func closing(s, end string) int {
 }
 
 var (
-	// An arrow with no text inside: -->, ---, -.->, ==>, <-->, --o, --x, ~~~.
 	reArrow = regexp.MustCompile(`^([<ox])?(-{2,}|={2,}|-\.+-|~{3,})([>ox])?`)
-	// The start of one with text inside: "-- text -->".
-	reOpen = regexp.MustCompile(`^([<ox])?(--|==|-\.)\s*`)
-	reShut = regexp.MustCompile(`(-{2,}|={2,}|\.+-)([>ox])?`)
+	reOpen  = regexp.MustCompile(`^([<ox])?(--|==|-\.)\s*`)
+	reShut  = regexp.MustCompile(`(-{2,}|={2,}|\.+-)([>ox])?`)
 )
 
 func parseLink(s string) (edge, string, bool) {
@@ -401,10 +389,9 @@ func parseLink(s string) (edge, string, bool) {
 		}
 	}
 	m := reArrow.FindStringSubmatch(s)
-	// "--" alone opens a text, and so does "---" only when more follows as text.
 	if m != nil && (m[3] != "" || len(m[2]) > 2) {
 		rest := s[len(m[0]):]
-		if m[3] == "o" || m[3] == "x" { // "---oak" is a line to oak
+		if m[3] == "o" || m[3] == "x" {
 			if rest != "" && rest[0] != ' ' && rest[0] != '|' && len(m[2]) > 2 {
 				rest = m[3] + rest
 				m[3] = ""
@@ -451,7 +438,6 @@ func parseLink(s string) (edge, string, bool) {
 	return e, "", false
 }
 
-// linkClusters points edges that name a group at a node inside it.
 func (f *flow) linkClusters() {
 	gone := map[*node]*node{}
 	for _, c := range f.g.clusters {
@@ -482,7 +468,6 @@ func (f *flow) linkClusters() {
 	}
 }
 
-// firstNode returns a node of a group, or of a group inside it.
 func firstNode(c *cluster, ok func(*node) bool) *node {
 	for _, n := range c.nodes {
 		if ok(n) {
@@ -499,7 +484,6 @@ func firstNode(c *cluster, ok func(*node) bool) *node {
 
 var reColor = regexp.MustCompile(`(fill|color)\s*:\s*(#[0-9a-fA-F]{3,8}|[a-zA-Z]+)`)
 
-// colors reads fill and text colors out of a style.
 func colors(s string) [2]uint32 {
 	var out [2]uint32
 	for _, m := range reColor.FindAllStringSubmatch(s, -1) {
@@ -517,7 +501,7 @@ var named = map[string]uint32{"red": 0xff0000, "green": 0x008000, "blue": 0x0000
 
 func color(s string) uint32 {
 	if v, ok := named[strings.ToLower(s)]; ok {
-		return v | 1<<24
+		return v | RGBFlag
 	}
 	s = strings.TrimPrefix(s, "#")
 	if len(s) == 3 || len(s) == 4 {
@@ -530,12 +514,11 @@ func color(s string) uint32 {
 	if err != nil {
 		return 0
 	}
-	return uint32(v) | 1<<24
+	return uint32(v) | RGBFlag
 }
 
 var reHead = regexp.MustCompile(`(?m)^(\s*)((?:graph|flowchart)(?:-elk)?)\s+(\w+)|^(\s*)(stateDiagram(?:-v2)?|erDiagram|classDiagram)\s*$`)
 
-// Turn returns the source of a diagram that runs the other way.
 func Turn(src string) string {
 	m := reHead.FindStringSubmatchIndex(src)
 	if m == nil {
