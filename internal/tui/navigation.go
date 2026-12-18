@@ -1,0 +1,305 @@
+package tui
+
+import (
+	"fmt"
+	"net/url"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+
+	"redline/internal/mdparse"
+	"redline/internal/review"
+	"redline/internal/rex"
+)
+
+func (m *model) switchFile(direction int) {
+	n := len(m.files)
+	if n < 2 {
+		m.browse()
+		return
+	}
+	index := (max(m.fileIndex(), 0) + direction + n) % n
+	m.try(m.open(m.files[index], 0))
+}
+
+func (m *model) here() place { return place{m.path, m.current().start, m.top} }
+
+func (m *model) goBack(forward bool) bool {
+	from, to := &m.back, &m.ahead
+	if forward {
+		from, to = to, from
+	}
+	n := len(*from)
+	if n == 0 {
+		return false
+	}
+	p, now := (*from)[n-1], m.here()
+	if p.path != m.path {
+		if err := m.open(p.path, p.line); err != nil {
+			m.fail(err)
+			return true
+		}
+	} else {
+		m.gotoLine(p.line)
+	}
+	*from, *to = (*from)[:n-1], append(*to, now)
+	m.top = p.top
+	m.clamp()
+	if m.path != now.path {
+		m.from = float64(m.top)
+	}
+	return true
+}
+
+func dirOf(forward bool) int {
+	if forward {
+		return 1
+	}
+	return -1
+}
+
+func (m *model) matches(it *item) bool { return strings.Contains(it.plain, strings.ToLower(m.query)) }
+
+func (m *model) fileIndex() int {
+	if m.indexOf != m.path {
+		m.indexOf = m.path
+		name := base(m.path)
+		m.index = slices.IndexFunc(m.files, func(f string) bool {
+			return f == m.path || base(f) == name && review.Canon(f) == m.path
+		})
+	}
+	return m.index
+}
+
+func (m *model) setView(v viewMode) {
+	if m.view == v {
+		v = viewRead
+	}
+	line := m.current().start
+	m.view = v
+	m.layout()
+	m.gotoLine(line)
+	if v == viewDiff {
+		m.cur = -1
+		m.jumpChange(1)
+		m.cur = max(m.cur, 0)
+		m.msg = ""
+	}
+}
+
+func (m *model) jumpChange(dir int) {
+	m.jump(dir, "change", func(it *item) bool {
+		if m.view != viewDiff {
+			return it.changed
+		}
+		return it.comment == nil && it.plain != "" && slices.ContainsFunc(m.hunks, func(h review.Hunk) bool { return h.Touches(it.start, it.end) })
+	})
+}
+
+func (m *model) outline() {
+	var cs []choice
+	cur := m.sectionAt(m.current().start)
+	for i, s := range m.sections {
+		open := 0
+		for _, c := range m.rev.Open() {
+			if c.Start >= s.start && c.Start <= s.end {
+				open++
+			}
+		}
+		mark, st := "  ", style{}
+		if m.isRead(i) {
+			mark, st = "✓ ", style{fg: m.t.muted}
+		}
+		detail := ""
+		if open > 0 {
+			detail = fmt.Sprintf("● %d", open)
+		}
+		line := s.start
+		cs = append(cs, choice{title: mark + strings.Repeat("  ", s.level-1) + s.title, detail: detail, st: st,
+			do: func() cmd { m.gotoLine(line); return nil }})
+	}
+	if len(cs) == 0 {
+		m.say("This file has no headings.")
+		return
+	}
+	m.pick = newPicker("Outline", cs, cur)
+}
+
+func (m *model) listComments() {
+	var cs []choice
+	list := m.rev.Open()
+	for _, c := range m.rev.Comments {
+		if c.Resolved {
+			list = append(list, c)
+		}
+	}
+	for _, c := range list {
+		st, title := style{fg: m.t.severity(c.Severity)}, c.Severity+"  "+c.Body
+		if c.Body == "" && c.Suggest != nil {
+			title = "suggestion  " + *c.Suggest
+		}
+		if c.Resolved {
+			st, title = style{fg: m.t.muted}, "✓ "+title
+		}
+		cs = append(cs, choice{title: title, detail: fmt.Sprintf("%s · line %d", c.ID, c.Start), st: st, do: func() cmd {
+			if c.Resolved && m.hideResolved {
+				m.hideResolved = false
+				m.layout()
+			}
+			for i, it := range m.items {
+				if it.comment != nil && it.comment.ID == c.ID {
+					m.selectItem(i, true)
+				}
+			}
+			return nil
+		}})
+	}
+	if len(cs) == 0 {
+		m.say("No comments yet. Press c to write one.")
+		return
+	}
+	m.pick = newPicker("Comments", cs, 0)
+}
+
+func (m *model) problems() {
+	var cs []choice
+	for _, f := range m.lint {
+		cs = append(cs, choice{title: f.Msg, detail: fmt.Sprintf("line %d", f.Line), st: style{fg: m.t.amber},
+			do: func() cmd { m.gotoLine(f.Line); return nil }})
+	}
+	if len(cs) == 0 {
+		m.say("No problems found.")
+		return
+	}
+	m.pick = newPicker("Problems", cs, 0)
+}
+
+func (m *model) jumpList() {
+	type spot struct {
+		line int
+		choice
+	}
+	var spots []spot
+	add := func(line int, st style, kind, text string) {
+		spots = append(spots, spot{line, choice{title: text, detail: fmt.Sprintf("%s · line %d", kind, line), st: st,
+			do: func() cmd { m.gotoLine(line); return nil }}})
+	}
+	for _, s := range m.sections {
+		add(s.start, style{attr: bold}, "heading", strings.Repeat("  ", s.level-1)+s.title)
+	}
+	for _, c := range m.rev.Open() {
+		text := c.Body
+		if text == "" && c.Suggest != nil {
+			text = *c.Suggest
+		}
+		add(c.Start, style{fg: m.t.severity(c.Severity)}, c.Severity, "● "+text)
+	}
+	for _, h := range m.hunks {
+		text := strings.Join(h.New, " ")
+		if strings.TrimSpace(text) == "" {
+			text = "removed: " + strings.Join(h.Old, " ")
+		}
+		add(min(max(h.Start, 1), max(len(m.doc.Lines), 1)), style{fg: m.t.amber}, "change", "▎ "+strings.TrimSpace(text))
+	}
+	for _, f := range m.lint {
+		add(f.Line, style{fg: m.t.amber}, "problem", "⚠ "+f.Msg)
+	}
+	if len(spots) == 0 {
+		m.say("There is nothing to jump to in this file.")
+		return
+	}
+	slices.SortStableFunc(spots, func(a, b spot) int { return a.line - b.line })
+	var cs []choice
+	cur, here := 0, m.current().start
+	for i, s := range spots {
+		if s.line <= here {
+			cur = i
+		}
+		cs = append(cs, s.choice)
+	}
+	m.pick = newPicker("Jump to", cs, cur)
+}
+
+func (m *model) visit(path string, line int) error {
+	from := m.here()
+	if err := m.open(path, line); err != nil {
+		return err
+	}
+	m.back, m.ahead = append(m.back, from), nil
+	return nil
+}
+
+func (m *model) openLinks(links []mdparse.Link) cmd {
+	switch len(links) {
+	case 0:
+		m.say("No link here.")
+		return nil
+	case 1:
+		return m.follow(links[0].URL)
+	}
+	var cs []choice
+	for _, l := range links {
+		cs = append(cs, choice{title: l.Text, detail: l.URL, do: func() cmd { return m.follow(l.URL) }})
+	}
+	m.pick = newPicker("Links", cs, 0)
+	return nil
+}
+
+func (m *model) follow(link string) cmd {
+	t, local := review.Resolve(m.path, link)
+	if !local {
+		u, err := url.Parse(link)
+		if err != nil || !slices.Contains([]string{"http", "https", "mailto"}, u.Scheme) {
+			m.say("Not opening %s. Only web and mail links open from here.", link)
+			return nil
+		}
+		p := exec.Command("open", link)
+		if rex.Inside() { // opens on the machine you sit at, not the remote one
+			p = rex.Command("open", link)
+		} else if p.Err != nil {
+			p = exec.Command("xdg-open", link)
+		}
+		m.say("Opening %s", link)
+		return func() after {
+			if out, err := p.CombinedOutput(); err != nil {
+				return func(m *model) cmd {
+					m.fail(fmt.Errorf("couldn't open the link: %s", strings.TrimSpace(string(out)+" "+err.Error())))
+					return nil
+				}
+			}
+			return nil
+		}
+	}
+	if t.Path == "" || t.Path == m.path {
+		if line := review.FindAnchor(m.doc, t.Anchor); line > 0 {
+			m.back, m.ahead = append(m.back, m.here()), nil
+			m.gotoLine(line)
+		} else {
+			m.say("There is no heading #%s in this file.", t.Anchor)
+		}
+		return nil
+	}
+	if m.path == "" {
+		m.say("File links need a document path.")
+		return nil
+	}
+	st, err := os.Stat(t.Path)
+	switch {
+	case err != nil:
+		m.fail(fmt.Errorf("no such file: %s", m.rel(t.Path)))
+	case st.IsDir():
+		m.say("%s is a folder.", m.rel(t.Path))
+	case !review.IsMarkdown(t.Path):
+		return m.editFile(t.Path, 1)
+	default:
+		if m.try(m.visit(t.Path, 1)); m.path == review.Canon(t.Path) && t.Anchor != "" {
+			if line := review.FindAnchor(m.doc, t.Anchor); line > 0 {
+				m.gotoLine(line)
+			} else {
+				m.say("There is no heading #%s in this file.", t.Anchor)
+			}
+		}
+	}
+	return nil
+}

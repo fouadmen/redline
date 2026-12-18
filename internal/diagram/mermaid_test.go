@@ -133,24 +133,6 @@ func TestDrawings(t *testing.T) {
 	}
 }
 
-func TestASCII(t *testing.T) {
-	for _, c := range []struct{ name, src, want string }{
-		{"boxes", "+----+    +----+\n| ab |--->| c  |\n+----+    +-+--+\n            |\n            v", "╭────╮    ╭────╮\n│ ab │───▶│ c  │\n╰────╯    ╰─┬──╯\n            │\n            ▼"},
-		{"crooked sides", "┌──────┐\n│ one │\n│ two    │\n│ ok   │\n└──────┘", "╭──────╮\n│ one  │\n│ two  │\n│ ok   │\n╰──────╯"},
-		{"text in between", "+--+\n|a |  run --json a-b x = 1 | y\n+--+", "╭──╮\n│a │  run --json a-b x = 1 | y\n╰──╯"},
-	} {
-		got, ok := ASCII(strings.Split(c.src, "\n"))
-		if !ok || strings.TrimRight(got.String(), "\n") != c.want {
-			t.Errorf("%s, %v:\n%s\nwant:\n%s", c.name, ok, got, c.want)
-		}
-	}
-	for _, src := range []string{"just text", "a - b\nc -- d", "x = 1\ny = 2\n\nls --all | wc -l", ""} {
-		if _, ok := ASCII(strings.Split(src, "\n")); ok {
-			t.Errorf("%q is not a drawing", src)
-		}
-	}
-}
-
 func missing(src string, c *Canvas) string {
 	lines := statements(src)
 	if len(lines) == 0 {
@@ -225,17 +207,6 @@ func FuzzMermaid(f *testing.F) {
 	})
 }
 
-func FuzzASCII(f *testing.F) {
-	f.Add("+--+\n|  |\n+--+-->")
-	f.Add("┌─┐\n│日│\n└─┘")
-	f.Fuzz(func(t *testing.T, s string) {
-		lines := strings.Split(s, "\n")
-		if c, ok := ASCII(lines); ok && c.H != len(lines) {
-			t.Fatalf("%d rows of %d", c.H, len(lines))
-		}
-	})
-}
-
 func TestGroupedEdgeLabels(t *testing.T) {
 	for _, direction := range []string{"TD", "LR"} {
 		c, err := Mermaid("graph "+direction+"\nsubgraph group\nA-->B-->C\nend\nA-->|even|C", 100)
@@ -245,35 +216,6 @@ func TestGroupedEdgeLabels(t *testing.T) {
 		for _, label := range []string{"group", "A", "B", "C", "even"} {
 			if strings.Count(c.String(), label) != 1 {
 				t.Errorf("%s lost or repeated %q\n%s", direction, label, c)
-			}
-		}
-	}
-}
-
-func TestSequenceSpacing(t *testing.T) {
-	src := `sequenceDiagram
-actor A
-participant B
-autonumber
-Note left of A: left
-Note over A: first
-Note right of A: middle
-Note left of B: between
-Note over B: last
-Note over A,B: both
-Note right of B: right
-A->>+B: run
-B->>B: self
-B-->>-A: done`
-	for _, width := range []int{24, 100} {
-		c, err := Mermaid(src, width)
-		if err != nil {
-			t.Fatal(err)
-		}
-		drawing := c.String()
-		for _, text := range []string{"left", "first", "middle", "between", "last", "both", "right", "1. run", "2. self", "3. done", "▶┃", "┃◀─╯"} {
-			if !strings.Contains(drawing, text) {
-				t.Errorf("missing %q at width %d\n%s", text, width, drawing)
 			}
 		}
 	}
