@@ -27,8 +27,10 @@ func folder(t testing.TB, w, h int) (*model, string) {
 		"notes/plain.txt":           "not markdown\n",
 	} {
 		p := filepath.Join(dir, name)
-		os.MkdirAll(filepath.Dir(p), 0o755)
-		os.WriteFile(p, []byte(src), 0o600)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, p, src)
 	}
 	docs := review.Docs(dir)
 	files := make([]string, len(docs))
@@ -146,7 +148,7 @@ func TestFolderTree(t *testing.T) {
 	press(m, "enter", "j", "k", "h", "l", "g", "G", "esc")
 	check(t, m, "empty filter")
 
-	os.WriteFile(filepath.Join(dir, "notes/new.md"), []byte("# New\n"), 0o600)
+	writeFile(t, filepath.Join(dir, "notes/new.md"), "# New\n")
 	m.scan(0)
 	work(m)
 	if tr.find("new.md") < 0 {
@@ -243,7 +245,7 @@ func BenchmarkFolderMove(b *testing.B) {
 func benchMove(b *testing.B, repeat int) {
 	m, dir := folder(b, 170, 60)
 	for i := range 40 {
-		os.WriteFile(filepath.Join(dir, fmt.Sprintf("notes/n%02d.md", i)), []byte(strings.Repeat(sample, repeat)), 0o600)
+		writeFile(b, filepath.Join(dir, fmt.Sprintf("notes/n%02d.md", i)), strings.Repeat(sample, repeat))
 	}
 	m.scan(0)
 	work(m)
@@ -254,6 +256,8 @@ func benchMove(b *testing.B, repeat int) {
 			dir2 = -dir2
 		}
 		m.event(event{key: map[int]string{1: "j", -1: "k"}[dir2]})
-		m.draw()
+		if err := m.draw(); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

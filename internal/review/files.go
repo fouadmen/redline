@@ -32,7 +32,7 @@ func Docs(dir string) []DocInfo {
 	}
 	dirty := gitChanged(dir)
 	var out []DocInfo
-	filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
+	_ = filepath.WalkDir(dir, func(p string, e fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
 		}
@@ -66,7 +66,7 @@ func gitChanged(dir string) map[string]bool {
 		return nil
 	}
 	changed := map[string]bool{}
-	for _, l := range strings.Split(string(out), "\x00") {
+	for l := range strings.SplitSeq(string(out), "\x00") {
 		if len(l) > 3 {
 			changed[filepath.Join(Root(dir), l[3:])] = true
 		}

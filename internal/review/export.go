@@ -113,7 +113,8 @@ func (r *Review) Export(text, note string, cs []*Comment) string {
 				fmt.Fprintf(&b, "> … %d more lines\n", len(lines)-i)
 				break
 			}
-			b.WriteString(strings.TrimRight("> "+l, " ") + "\n")
+			b.WriteString(strings.TrimRight("> "+l, " "))
+			b.WriteByte('\n')
 		}
 		if c.Body != "" {
 			fmt.Fprintf(&b, "\n%s\n", c.Body)

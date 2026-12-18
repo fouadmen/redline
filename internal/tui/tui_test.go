@@ -3,7 +3,6 @@ package tui
 import (
 	"fmt"
 	"math/rand/v2"
-	"os"
 	"strings"
 	"testing"
 
@@ -27,7 +26,7 @@ func TestMonkey(t *testing.T) {
 				if rnd.IntN(5) == 0 {
 					lines = nil
 				}
-				os.WriteFile(m.path, []byte(strings.Join(lines, "\n")), 0o600)
+				writeFile(t, m.path, strings.Join(lines, "\n"))
 				m.docMod = m.docMod.Add(-1)
 				m.refresh()
 				work(m)
@@ -71,13 +70,15 @@ func TestReviewFlow(t *testing.T) {
 	}
 
 	src := "new\n\n" + strings.Replace(sample, s.Quote, *s.Suggest, 1)
-	os.WriteFile(m.path, []byte(src), 0o600)
-	review.Update(m.path, func(r *review.Review) error {
+	writeFile(t, m.path, src)
+	if _, err := review.Update(m.path, func(r *review.Review) error {
 		c, _ := r.Get("c1")
 		c.Reply("agent", "done")
 		c.Resolved = true
 		return nil
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 	m.docMod = m.docMod.Add(-1)
 	m.blurred = true
 	m.refresh()

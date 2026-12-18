@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -54,9 +55,10 @@ type place struct {
 const noSelection = -1
 
 type model struct {
-	out   io.Writer
-	files []string
-	agent string
+	out       io.Writer
+	outputErr error
+	files     []string
+	agent     string
 
 	index   int
 	indexOf string
@@ -164,12 +166,12 @@ func (t *terminal) reviewer(files []string, agent string) *model {
 	return newModel(t.out, files, agent, w, h)
 }
 
-func RunStdin() error {
+func RunStdin() (err error) {
 	tty, err := os.Open("/dev/tty")
 	if err != nil {
 		return err
 	}
-	defer tty.Close()
+	defer func() { err = errors.Join(err, tty.Close()) }()
 	t := newTerminal()
 	t.in = tty
 	m := t.reviewer(nil, "")
@@ -179,25 +181,31 @@ func RunStdin() error {
 	return m.run(t)
 }
 
-func (m *model) run(t *terminal) error {
+func (m *model) run(t *terminal) (err error) {
+	defer func() {
+		t.pause()
+		err = errors.Join(err, t.finish())
+		if m.status != "" {
+			_, clearErr := t.out.WriteString(rex.Status("clear", "", "", ""))
+			err = errors.Join(err, clearErr)
+		}
+	}()
 	if err := t.start(); err != nil {
 		return err
 	}
-	defer func() {
-		t.finish()
-		if m.status != "" {
-			fmt.Fprint(t.out, rex.Status("clear", "", "", ""))
-		}
-	}()
-	m.draw()
+	if err := m.draw(); err != nil {
+		return err
+	}
 	m.asked = m.path != "" && review.Asked(m.path)
 	m.report()
 	if m.look.Theme == "" {
-		fmt.Fprint(t.out, askColor)
+		m.writeControl(askColor)
+	}
+	if m.outputErr != nil {
+		return m.outputErr
 	}
 	t.listen()
-	m.loop(t)
-	return nil
+	return m.loop(t)
 }
 
 func (m *model) readStdin(in io.Reader) error {
@@ -208,7 +216,7 @@ func (m *model) readStdin(in io.Reader) error {
 	return m.take(string(src), &review.Review{Next: 1})
 }
 
-func (m *model) loop(t *terminal) {
+func (m *model) loop(t *terminal) error {
 	done := make(chan after, 8)
 	start := func(c cmd) {
 		if c != nil {
@@ -268,27 +276,45 @@ func (m *model) loop(t *terminal) {
 		if p := m.program; p != nil {
 			m.program = nil
 			t.pause()
-			t.finish()
+			if err := t.finish(); err != nil {
+				return err
+			}
 			err := p.run(t.in)
-			t.start()
+			if err := t.start(); err != nil {
+				return err
+			}
 			t.read()
 			m.resize(t.size())
 			start(p.then(err)(m))
 		}
-		m.draw()
+		if err := m.draw(); err != nil {
+			return err
+		}
 		work()
 		frames = nil
 		if m.moving() {
 			frames = time.After(8 * time.Millisecond)
 		}
 	}
+	return nil
 }
 
-func (m *model) draw() {
+func (m *model) writeControl(s string) {
+	if m.outputErr == nil {
+		_, m.outputErr = io.WriteString(m.out, s)
+	}
+}
+
+func (m *model) draw() error {
+	if m.outputErr != nil {
+		return m.outputErr
+	}
 	m.paint()
 	if b := m.scr.flush(); b != nil {
-		m.out.Write(b)
+		_, err := m.out.Write(b)
+		return err
 	}
+	return nil
 }
 
 func (m *model) resize(w, h int) {
@@ -365,7 +391,7 @@ func (m *model) report() {
 	s := rex.Status(state, m.path, msg, fmt.Sprintf("%d-%d", start, min(end, len(m.doc.Lines)))) + ansi.SetWindowTitle(clean(filepath.Base(m.path)))
 	if s != m.status {
 		m.status = s
-		fmt.Fprint(m.out, s)
+		m.writeControl(s)
 	}
 }
 

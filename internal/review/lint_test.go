@@ -12,7 +12,9 @@ import (
 
 func TestLint(t *testing.T) {
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "other file.md"), []byte("# There\n<a id=\"spot\"></a>\n"), 0o600)
+	if err := os.WriteFile(filepath.Join(dir, "other file.md"), []byte("# There\n<a id=\"spot\"></a>\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	src := strings.Join([]string{
 		"# One",
 		"### Jump",

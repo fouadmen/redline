@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"testing"
 
@@ -18,15 +19,15 @@ func TestStdin(t *testing.T) {
 		if _, err = w.WriteString(src); err != nil {
 			t.Fatal(err)
 		}
-		w.Close()
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
 		f, err := os.CreateTemp(t.TempDir(), "out")
 		if err != nil {
 			t.Fatal(err)
 		}
 		os.Stdin, os.Stdout = r, f
-		err = run(nil)
-		r.Close()
-		f.Close()
+		err = errors.Join(run(nil), r.Close(), f.Close())
 		if err != nil {
 			t.Fatal(err)
 		}

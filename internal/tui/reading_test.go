@@ -22,7 +22,9 @@ func TestSpaceReadsEverything(t *testing.T) {
 	}
 	press(m, "g", "]", "u")
 	left := m.sectionAt(m.current().start)
-	m.open(m.path, 0)
+	if err := m.open(m.path, 0); err != nil {
+		t.Fatal(err)
+	}
 	if got := m.sectionAt(m.current().start); got != left || left == 0 {
 		t.Errorf("reopened at section %d, want %d", got, left)
 	}

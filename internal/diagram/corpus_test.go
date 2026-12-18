@@ -1,9 +1,9 @@
 package diagram
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -23,7 +23,12 @@ func TestCorpus(t *testing.T) {
 	}
 	wide := 0
 	most := 120
-	fmt.Sscan(os.Getenv("W"), &most)
+	if w := os.Getenv("W"); w != "" {
+		most, err = strconv.Atoi(w)
+		if err != nil || most < 1 {
+			t.Fatalf("invalid width %q", w)
+		}
+	}
 	for _, f := range files {
 		src, err := os.ReadFile(f)
 		if err != nil {

@@ -17,8 +17,8 @@ func open(t *testing.T, src string) *model {
 	t.Setenv("REX_BLOCK", "")
 	dir := t.TempDir()
 	f := filepath.Join(dir, "doc.md")
-	os.WriteFile(f, []byte(src), 0o600)
-	os.WriteFile(filepath.Join(dir, "other.md"), []byte("# B\n\nother file\n"), 0o600)
+	writeFile(t, f, src)
+	writeFile(t, filepath.Join(dir, "other.md"), "# B\n\nother file\n")
 	m := newModel(io.Discard, []string{f, filepath.Join(dir, "other.md")}, "", 80, 24)
 	if err := m.open(f, 0); err != nil {
 		t.Fatal(err)
@@ -83,5 +83,12 @@ func check(t *testing.T, m *model, when string) {
 	}
 	if m.moving() {
 		t.Fatalf("%s: still moving from %v to %d", when, m.from, m.top)
+	}
+}
+
+func writeFile(t testing.TB, path, src string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }

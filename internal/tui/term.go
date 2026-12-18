@@ -2,6 +2,7 @@ package tui
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -62,16 +63,20 @@ func (t *terminal) start() error {
 		return err
 	}
 	t.old = old
-	t.out.WriteString(enterSeq)
-	return nil
+	_, err = t.out.WriteString(enterSeq)
+	return err
 }
 
-func (t *terminal) finish() {
-	if t.old != nil {
-		t.out.WriteString(leaveSeq)
-		term.Restore(t.in.Fd(), t.old)
+func (t *terminal) finish() error {
+	if t.old == nil {
+		return nil
+	}
+	_, err := t.out.WriteString(leaveSeq)
+	restoreErr := term.Restore(t.in.Fd(), t.old)
+	if restoreErr == nil {
 		t.old = nil
 	}
+	return errors.Join(err, restoreErr)
 }
 
 func (t *terminal) listen() {

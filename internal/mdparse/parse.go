@@ -409,13 +409,15 @@ func joinParagraph(ls []srcLine) string {
 			break
 		}
 		slashes := len(t) - len(strings.TrimRight(t, `\`))
-		switch {
-		case slashes%2 == 1:
-			b.WriteString(t[:len(t)-1] + "  \n")
-		case strings.HasSuffix(l.text, "  "):
-			b.WriteString(t + "  \n")
-		default:
-			b.WriteString(t + " ")
+		escaped := slashes%2 == 1
+		if escaped {
+			t = t[:len(t)-1]
+		}
+		b.WriteString(t)
+		if escaped || strings.HasSuffix(l.text, "  ") {
+			b.WriteString("  \n")
+		} else {
+			b.WriteByte(' ')
 		}
 	}
 	return b.String()

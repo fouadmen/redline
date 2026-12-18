@@ -93,9 +93,9 @@ func newCache() *cache { return &cache{seed: maphash.MakeSeed(), m: map[uint64][
 func (r *renderer) key(b mdparse.Block, plain bool, refs uint64) uint64 {
 	var h maphash.Hash
 	h.SetSeed(r.cache.seed)
-	fmt.Fprint(&h, r.t.name, r.room, r.wide, b.Kind, plain, "|")
+	_, _ = fmt.Fprint(&h, r.t.name, r.room, r.wide, b.Kind, plain, "|")
 	for _, c := range b.Path {
-		fmt.Fprint(&h, c.Quote, c.Marker, c.Task, c.First)
+		_, _ = fmt.Fprint(&h, c.Quote, c.Marker, c.Task, c.First)
 	}
 	for _, l := range r.doc.Source(b) {
 		h.WriteString(l)
@@ -105,7 +105,7 @@ func (r *renderer) key(b mdparse.Block, plain bool, refs uint64) uint64 {
 		h.WriteString("?" + r.query)
 	}
 	if strings.Contains(b.Text, "]") || b.Kind == mdparse.KTable {
-		fmt.Fprint(&h, refs)
+		_, _ = fmt.Fprint(&h, refs)
 	}
 	return h.Sum64()
 }

@@ -86,7 +86,9 @@ func TestSyncDuplicates(t *testing.T) {
 func TestStore(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	f := filepath.Join(t.TempDir(), "a b's.md")
-	os.WriteFile(f, []byte(doc), 0o600)
+	if err := os.WriteFile(f, []byte(doc), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	d := mdparse.Parse(doc)
 	var wg sync.WaitGroup
 	for range 20 {
@@ -116,13 +118,17 @@ func TestStore(t *testing.T) {
 	if Asked(f) {
 		t.Error("nobody asked yet")
 	}
-	Wait(f, func() error {
+	if err := Wait(f, func() error {
 		if !Asked(f) {
 			t.Error("the waiting ask is not seen")
 		}
 		return nil
-	})
-	os.WriteFile(File(f), []byte("{broken"), 0o600)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(File(f), []byte("{broken"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := Update(f, func(*Review) error { return nil }); err == nil {
 		t.Error("a damaged file must not be overwritten")
 	}

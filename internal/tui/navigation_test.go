@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -51,7 +50,7 @@ func TestClickOnLink(t *testing.T) {
 
 func TestChangeOfBlankLines(t *testing.T) {
 	m := open(t, "one\n\ntwo\n")
-	os.WriteFile(m.path, []byte("one\n\n\n\ntwo\n"), 0o600)
+	writeFile(t, m.path, "one\n\n\n\ntwo\n")
 	m.docMod = m.docMod.Add(-1)
 	m.refresh()
 	press(m, "D")

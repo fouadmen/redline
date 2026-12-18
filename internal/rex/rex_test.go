@@ -8,23 +8,34 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
 
 func TestRex(t *testing.T) {
-	if _, err := exec.LookPath("rex"); err != nil {
+	real, err := exec.LookPath("rex")
+	if err != nil {
 		t.Skip("rex is not installed")
 	}
-	dir, err := os.MkdirTemp("/tmp", "mdr") // a socket's path must be short
+	tmp, err := os.MkdirTemp("/tmp", "mdr") // a socket's path must be short
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir, _ = filepath.EvalSymlinks(dir)
-	defer os.RemoveAll(dir)
+	t.Cleanup(func() {
+		if err := os.RemoveAll(tmp); err != nil {
+			t.Error(err)
+		}
+	})
+	dir, err := filepath.EvalSymlinks(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
 	write := func(t *testing.T, name, text string) string {
 		f := filepath.Join(dir, name)
-		os.MkdirAll(filepath.Dir(f), 0o700)
+		if err := os.MkdirAll(filepath.Dir(f), 0o700); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.WriteFile(f, []byte(text), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -39,7 +50,9 @@ func TestRex(t *testing.T) {
 		t.Setenv(v, strings.TrimSpace(string(out)))
 	}
 	copied := filepath.Join(dir, "copied")
-	os.Chmod(write(t, "bin/pbcopy", "#!/bin/sh\necho \"$LC_CTYPE\" > "+copied+"; cat >> "+copied+"\n"), 0o700)
+	if err := os.Chmod(write(t, "bin/pbcopy", "#!/bin/sh\necho \"$LC_CTYPE\" > "+copied+"; cat >> "+copied+"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	t.Setenv("PATH", filepath.Join(dir, "bin")+":"+os.Getenv("PATH"))
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, ".config"))
@@ -48,12 +61,15 @@ func TestRex(t *testing.T) {
 	t.Setenv("REX_SERVER", "unix://"+filepath.Join(dir, "s"))
 	for _, v := range []string{"REX_BLOCK", "REX_SESSION", "REX_CLIENT", "REX_CONFIG"} {
 		t.Setenv(v, "")
-		os.Unsetenv(v)
+		if err := os.Unsetenv(v); err != nil {
+			t.Fatal(err)
+		}
 	}
 	server := exec.Command("rex", "server", "run", "--listen", os.Getenv("REX_SERVER"), "--state-dir", filepath.Join(dir, "rex"), "--restore=false", "--config", init)
-	real, _ := exec.LookPath("rex")
 	link := filepath.Join(dir, appBinary)
-	os.MkdirAll(filepath.Dir(link), 0o700)
+	if err := os.MkdirAll(filepath.Dir(link), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Symlink(real, link); err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +77,17 @@ func TestRex(t *testing.T) {
 	if err := server.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { server.Process.Signal(os.Interrupt); server.Wait() }()
+	defer func() {
+		if err := server.Process.Signal(os.Interrupt); err != nil {
+			t.Error(err)
+		}
+		if err := server.Wait(); err != nil {
+			exit, ok := err.(*exec.ExitError)
+			if !ok || exit.Sys().(syscall.WaitStatus).Signal() != os.Interrupt {
+				t.Error(err)
+			}
+		}
+	}()
 
 	rex := func(into any, args ...string) error {
 		out, err := exec.Command("rex", args...).CombinedOutput()
@@ -152,7 +178,9 @@ func TestRex(t *testing.T) {
 	})
 	write(t, "docs/old.md", "# Old")
 	newest := write(t, "docs/plan.md", "# Plan")
-	os.Chtimes(newest, time.Now().Add(time.Hour), time.Now().Add(time.Hour))
+	if err := os.Chtimes(newest, time.Now().Add(time.Hour), time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
 	type result struct {
 		Block   string `json:"block_id"`
 		File    string `json:"file"`
@@ -253,7 +281,9 @@ func TestRex(t *testing.T) {
 		if err := act(&res, "redline_export", "file=docs/plan.md", "to=clipboard"); err != nil || !strings.HasPrefix(read(copied), "UTF-8\n# Review: changes requested") {
 			t.Errorf("copy: %v %q", err, read(copied))
 		}
-		os.WriteFile(idleLog, nil, 0o600)
+		if err := os.WriteFile(idleLog, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
 		if err := act(&res, "redline_send", "file=docs/plan.md", "note=from the palette"); err != nil || !strings.Contains(res.Message, "Sent 2 comments") {
 			t.Errorf("send: %v %+v", err, res)
 		}

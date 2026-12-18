@@ -46,7 +46,8 @@ func bareURL(s string) string {
 	u := reBareURL.FindString(s)
 	for u != "" {
 		last := u[len(u)-1]
-		if strings.IndexByte("?!.,:;*_~'\"|]", last) < 0 && !(last == ')' && strings.Count(u, ")") > strings.Count(u, "(")) {
+		unmatchedParen := last == ')' && strings.Count(u, ")") > strings.Count(u, "(")
+		if strings.IndexByte("?!.,:;*_~'\"|]", last) < 0 && !unmatchedParen {
 			break
 		}
 		u = u[:len(u)-1]
@@ -396,12 +397,13 @@ func Links(s string, refs map[string]string) []Link {
 		if sp.URL == "" {
 			continue
 		}
-		text := sp.Text
+		var text strings.Builder
+		text.WriteString(sp.Text)
 		for k+1 < len(spans) && spans[k+1].URL == sp.URL && spans[k+1].Style&SImage == sp.Style&SImage {
 			k++
-			text += spans[k].Text
+			text.WriteString(spans[k].Text)
 		}
-		out = append(out, Link{Text: text, URL: sp.URL, Image: sp.Style&SImage != 0})
+		out = append(out, Link{Text: text.String(), URL: sp.URL, Image: sp.Style&SImage != 0})
 	}
 	return out
 }

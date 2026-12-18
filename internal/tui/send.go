@@ -22,7 +22,7 @@ func (m *model) saveReview() {
 	}
 }
 
-func (m *model) copy(text string) { fmt.Fprint(m.out, ansi.SetSystemClipboard(text)) }
+func (m *model) copy(text string) { m.writeControl(ansi.SetSystemClipboard(text)) }
 
 func (m *model) send() cmd {
 	if len(m.rev.Unsent()) == 0 && !m.rev.Decided(m.src) {

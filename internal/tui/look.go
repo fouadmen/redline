@@ -44,9 +44,11 @@ func (m *model) changeWidth(key string) {
 func lookFile() string { return filepath.Join(review.StateDir(), "look") }
 
 func loadLook() look {
-	l := look{Motion: true}
-	if b, err := os.ReadFile(lookFile()); err == nil {
-		json.Unmarshal(b, &l)
+	defaults := look{Motion: true}
+	l := defaults
+	b, err := os.ReadFile(lookFile())
+	if err != nil || json.Unmarshal(b, &l) != nil {
+		return defaults
 	}
 	l.Zoom = min(max(l.Zoom, -1), 4)
 	return l

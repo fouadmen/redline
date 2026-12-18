@@ -17,7 +17,9 @@ func TestDecide(t *testing.T) {
 		}
 	}
 	press(m, "R")
-	review.Wait(m.path, func() error { press(m, "S", "split it in two", "enter"); return nil })
+	if err := review.Wait(m.path, func() error { press(m, "S", "split it in two", "enter"); return nil }); err != nil {
+		t.Fatal(err)
+	}
 	r, _ := review.Load(m.path)
 	if r.Submitted == nil || !strings.Contains(r.Submitted.Text, "# Review: changes requested") || !strings.Contains(r.Submitted.Text, "split it in two") {
 		t.Errorf("%+v", r.Submitted)

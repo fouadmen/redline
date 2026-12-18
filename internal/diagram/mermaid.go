@@ -174,7 +174,10 @@ func splitOutside(s string, sep byte) []string {
 			depth++
 		case strings.IndexByte(")]}", c) >= 0:
 			depth--
-		case c == sep && depth <= 0 && !(i > 1 && reCode.MatchString(s[max(i-9, 0):i+1]) && strings.LastIndexByte(s[:i], '#') > strings.LastIndexByte(s[:i], ' ')):
+		case c == sep && depth <= 0:
+			if i > 1 && reCode.MatchString(s[max(i-9, 0):i+1]) && strings.LastIndexByte(s[:i], '#') > strings.LastIndexByte(s[:i], ' ') {
+				continue
+			}
 			out = append(out, s[from:i])
 			from = i + 1
 		}

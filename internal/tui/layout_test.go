@@ -3,7 +3,6 @@ package tui
 import (
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -26,7 +25,7 @@ func TestArrange(t *testing.T) {
 			if wants := w >= 1+20+3+minProse+12; (m.rail >= 0) != wants {
 				t.Fatalf("at %d: outline at %d", w, m.rail)
 			}
-			if spare := w - m.room - 2*m.col; (spare < 0 || spare > 1) && !(m.rail >= 0 && m.col <= m.page+6) {
+			if spare := w - m.room - 2*m.col; (spare < 0 || spare > 1) && (m.rail < 0 || m.col > m.page+6) {
 				t.Fatalf("off-center at %d: column %d, measure %d", w, m.col, m.room)
 			}
 			if m.rail >= 0 && (m.rail < 1 || m.rail+m.railW+4 > m.col) {
@@ -155,7 +154,7 @@ func TestReadingWidth(t *testing.T) {
 func BenchmarkLayout(b *testing.B) {
 	b.Setenv("XDG_STATE_HOME", b.TempDir())
 	f := filepath.Join(b.TempDir(), "big.md")
-	os.WriteFile(f, []byte(strings.Repeat(sample, 250)), 0o600)
+	writeFile(b, f, strings.Repeat(sample, 250))
 	m := newModel(io.Discard, []string{f}, "", 120, 50)
 	if err := m.open(f, 0); err != nil {
 		b.Fatal(err)

@@ -14,7 +14,7 @@ func TestLongFileShowsAtOnce(t *testing.T) {
 	src := strings.Repeat("# Part\n\nsome words here\n\n", 800) + "the very end"
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	f := filepath.Join(t.TempDir(), "long.md")
-	os.WriteFile(f, []byte(src), 0o600)
+	writeFile(t, f, src)
 	start := func() *model {
 		m := newModel(io.Discard, []string{f}, "", 100, 40)
 		if err := m.open(f, 0); err != nil {
@@ -65,6 +65,8 @@ func BenchmarkOpen(b *testing.B) {
 		if err := m.open(f, 0); err != nil {
 			b.Fatal(err)
 		}
-		m.draw()
+		if err := m.draw(); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

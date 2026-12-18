@@ -13,10 +13,14 @@ func TestDocsChanged(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	root := t.TempDir()
 	dir := filepath.Join(root, "sub dir")
-	os.Mkdir(dir, 0o700)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	write := func(name, s string) string {
 		f := filepath.Join(dir, name)
-		os.WriteFile(f, []byte(s), 0o600)
+		if err := os.WriteFile(f, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		return f
 	}
 	changed := func() string {
@@ -46,7 +50,9 @@ func TestDocsChanged(t *testing.T) {
 	if got := changed(); got != "edited.md new é.md seen.md" {
 		t.Errorf("by Git: %s", got)
 	}
-	Delivered(seen, "b", nil)
+	if _, err := Delivered(seen, "b", nil); err != nil {
+		t.Fatal(err)
+	}
 	if got := changed(); got != "edited.md new é.md" {
 		t.Errorf("after a review: %s", got)
 	}

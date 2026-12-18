@@ -48,9 +48,9 @@ func diffOps(a, b []string) []Op {
 	} else {
 		w := len(y) + 1
 		lcs := make([]int32, (len(x)+1)*w)
-		for i := len(x) - 1; i >= 0; i-- {
-			for j := len(y) - 1; j >= 0; j-- {
-				if x[i] == y[j] {
+		for i, left := range slices.Backward(x) {
+			for j, right := range slices.Backward(y) {
+				if left == right {
 					lcs[i*w+j] = lcs[(i+1)*w+j+1] + 1
 				} else {
 					lcs[i*w+j] = max(lcs[(i+1)*w+j], lcs[i*w+j+1])

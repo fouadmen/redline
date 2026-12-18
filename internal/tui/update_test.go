@@ -2,7 +2,6 @@ package tui
 
 import (
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -57,14 +56,16 @@ func TestMouse(t *testing.T) {
 func BenchmarkKey(b *testing.B) {
 	b.Setenv("XDG_STATE_HOME", b.TempDir())
 	f := filepath.Join(b.TempDir(), "big.md")
-	os.WriteFile(f, []byte(strings.Repeat(sample, 250)), 0o600)
+	writeFile(b, f, strings.Repeat(sample, 250))
 	m := newModel(io.Discard, []string{f}, "", 170, 60)
 	if err := m.open(f, 0); err != nil {
 		b.Fatal(err)
 	}
 	for b.Loop() {
 		m.event(event{key: "j"})
-		m.draw()
+		if err := m.draw(); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
 
@@ -74,7 +75,9 @@ func BenchmarkScrollFrame(b *testing.B) {
 	m.doc, m.rev = mdparse.Parse(m.src), &review.Review{}
 	m.sections = sections(m.doc)
 	m.layout()
-	m.draw()
+	if err := m.draw(); err != nil {
+		b.Fatal(err)
+	}
 	dir := 1
 	for b.Loop() {
 		if m.top == 0 {
@@ -83,6 +86,8 @@ func BenchmarkScrollFrame(b *testing.B) {
 			dir = -1
 		}
 		m.scroll(dir)
-		m.draw()
+		if err := m.draw(); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

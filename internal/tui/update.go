@@ -115,6 +115,7 @@ func (m *model) mouse(e event) cmd {
 }
 
 func (m *model) key(k string) cmd {
+	filtering := m.tree != nil && m.tree.focus && m.tree.filter != nil
 	switch {
 	case m.confirm != nil:
 		c := m.confirm
@@ -134,7 +135,7 @@ func (m *model) key(k string) cmd {
 			m.pick = nil
 		}
 		return c
-	case (k == "+" || k == "=" || k == "-" || k == "0") && !m.help && !(m.tree != nil && m.tree.focus && m.tree.filter != nil):
+	case (k == "+" || k == "=" || k == "-" || k == "0") && !m.help && !filtering:
 		m.changeWidth(k)
 		return nil
 	case m.zoom != nil:

@@ -116,7 +116,7 @@ func (g *grammar) line(l, inside string, insideSt style, name string, t *theme) 
 			return []span{{l, insideSt}}, inside, insideSt
 		}
 		out.add(l[:j+len(inside)], insideSt)
-		i, inside = j+len(inside), ""
+		i = j + len(inside)
 	}
 	if name == "data" || name == "css" {
 		trim := strings.TrimLeft(l[i:], " \t-")
