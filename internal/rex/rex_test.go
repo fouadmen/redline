@@ -22,7 +22,7 @@ func TestRex(t *testing.T) {
 	}
 	dir, _ = filepath.EvalSymlinks(dir)
 	defer os.RemoveAll(dir)
-	write := func(name, text string) string {
+	write := func(t *testing.T, name, text string) string {
 		f := filepath.Join(dir, name)
 		os.MkdirAll(filepath.Dir(f), 0o700)
 		if err := os.WriteFile(f, []byte(text), 0o600); err != nil {
@@ -39,11 +39,11 @@ func TestRex(t *testing.T) {
 		t.Setenv(v, strings.TrimSpace(string(out)))
 	}
 	copied := filepath.Join(dir, "copied")
-	os.Chmod(write("bin/pbcopy", "#!/bin/sh\necho \"$LC_CTYPE\" > "+copied+"; cat >> "+copied+"\n"), 0o700)
+	os.Chmod(write(t, "bin/pbcopy", "#!/bin/sh\necho \"$LC_CTYPE\" > "+copied+"; cat >> "+copied+"\n"), 0o700)
 	t.Setenv("PATH", filepath.Join(dir, "bin")+":"+os.Getenv("PATH"))
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, ".config"))
-	init := write(".config/rex/init.lua", "-- the user's own line\n")
+	init := write(t, ".config/rex/init.lua", "-- the user's own line\n")
 	t.Setenv("XDG_STATE_HOME", filepath.Join(dir, "state"))
 	t.Setenv("REX_SERVER", "unix://"+filepath.Join(dir, "s"))
 	for _, v := range []string{"REX_BLOCK", "REX_SESSION", "REX_CLIENT", "REX_CONFIG"} {
@@ -73,7 +73,7 @@ func TestRex(t *testing.T) {
 		}
 		return nil
 	}
-	wait := func(what string, ok func() bool) {
+	wait := func(t *testing.T, what string, ok func() bool) {
 		t.Helper()
 		for range 100 {
 			if ok() {
@@ -83,7 +83,7 @@ func TestRex(t *testing.T) {
 		}
 		t.Fatalf("timed out: %s", what)
 	}
-	wait("server", func() bool { return rex(nil, "ls", "--autostart=false") == nil })
+	wait(t, "server", func() bool { return rex(nil, "ls", "--autostart=false") == nil })
 
 	for range 2 {
 		if out, err := exec.Command("../../install.sh").CombinedOutput(); err != nil {
@@ -117,7 +117,7 @@ func TestRex(t *testing.T) {
 	shell := pane("shell", "stty raw; sleep 100; :")
 
 	found := map[string]Agent{}
-	wait("both agents", func() bool {
+	wait(t, "both agents", func() bool {
 		as, err := Agents()
 		if err != nil {
 			t.Fatal(err)
@@ -127,30 +127,31 @@ func TestRex(t *testing.T) {
 		}
 		return len(found) >= 2
 	})
-	if len(found) != 2 || found[idle].App != "codex" || found[idle].Label != "idle" || found[busy].State != "blocked" {
-		t.Errorf("found %+v", found)
-	}
-
 	read := func(f string) string { b, _ := os.ReadFile(f); return string(b) }
-	if err := Send(found[idle], "two\nlines"); err != nil {
-		t.Fatal(err)
-	}
-	wait("the review", func() bool { return strings.Contains(read(idleLog), "\r") })
-	if got := read(idleLog); got != "\x1b[200~two\nlines\x1b[201~\r" {
-		t.Errorf("the agent got %q", got)
-	}
-	if err := Send(found[busy], "x"); err == nil || !strings.Contains(err.Error(), "waiting for an answer") {
-		t.Errorf("sent to a blocked agent: %v", err)
-	}
-	if err := Send(Agent{Block: shell, Session: sessions[shell]}, "x"); err == nil || !strings.Contains(err.Error(), "no longer runs an agent") {
-		t.Errorf("sent to a shell: %v", err)
-	}
-	if got := read(busyLog); got != "" {
-		t.Errorf("the blocked agent got %q", got)
-	}
+	t.Run("agents", func(t *testing.T) {
+		if len(found) != 2 || found[idle].App != "codex" || found[idle].Label != "idle" || found[busy].State != "blocked" {
+			t.Errorf("found %+v", found)
+		}
 
-	write("docs/old.md", "# Old")
-	newest := write("docs/plan.md", "# Plan")
+		if err := Send(found[idle], "two\nlines"); err != nil {
+			t.Fatal(err)
+		}
+		wait(t, "the review", func() bool { return strings.Contains(read(idleLog), "\r") })
+		if got := read(idleLog); got != "\x1b[200~two\nlines\x1b[201~\r" {
+			t.Errorf("the agent got %q", got)
+		}
+		if err := Send(found[busy], "x"); err == nil || !strings.Contains(err.Error(), "waiting for an answer") {
+			t.Errorf("sent to a blocked agent: %v", err)
+		}
+		if err := Send(Agent{Block: shell, Session: sessions[shell]}, "x"); err == nil || !strings.Contains(err.Error(), "no longer runs an agent") {
+			t.Errorf("sent to a shell: %v", err)
+		}
+		if got := read(busyLog); got != "" {
+			t.Errorf("the blocked agent got %q", got)
+		}
+	})
+	write(t, "docs/old.md", "# Old")
+	newest := write(t, "docs/plan.md", "# Plan")
 	os.Chtimes(newest, time.Now().Add(time.Hour), time.Now().Add(time.Hour))
 	type result struct {
 		Block   string `json:"block_id"`
@@ -187,99 +188,103 @@ func TestRex(t *testing.T) {
 		return fmt.Errorf("nothing is bound to %v", keys)
 	}
 
-	var first, again, other result
-	if err := press(&first, "ctrl+j", "shift+m"); err != nil {
-		t.Fatal(err)
-	}
-	if first.File != newest || first.Block == "" {
-		t.Errorf("opened %+v", first)
-	}
-	wait("the reviewer", func() bool { return strings.Contains(screen(first.Block), "? keys") })
-	var tabs struct{ Windows []struct{ Label string } }
-	if err := rex(&tabs, "window", "ls", "-s", "idle", "--json"); err != nil || !slices.Contains(tabs.Windows, struct{ Label string }{"plan.md"}) {
-		t.Errorf("review tab %s (%v)", tabs.Windows, err)
-	}
-	lookPath := filepath.Join(dir, "state", "redline", "look")
-	setZoom := func(key string, steps int) {
-		t.Helper()
-		if err := rex(nil, "send", "-s", "idle", "-b", first.Block, key); err != nil {
+	t.Run("review", func(t *testing.T) {
+		var first, again, other result
+		if err := press(&first, "ctrl+j", "shift+m"); err != nil {
 			t.Fatal(err)
 		}
-		wait("saved preview zoom", func() bool {
-			var look struct{ Zoom int }
-			return json.Unmarshal([]byte(read(lookPath)), &look) == nil && look.Zoom == steps
-		})
-	}
-	setZoom("+", 1)
-	setZoom("0", 0)
-	wait("reading width restored", func() bool {
-		frame := screen(first.Block)
-		if !strings.Contains(frame, "Plan") || !strings.Contains(frame, "Reading width") {
-			return false
+		if first.File != newest || first.Block == "" {
+			t.Errorf("opened %+v", first)
 		}
-		t.Log(strings.TrimSpace(frame[strings.LastIndex(strings.TrimRight(frame, "\n"), "\n")+1:]))
-		return true
+		wait(t, "the reviewer", func() bool { return strings.Contains(screen(first.Block), "? keys") })
+		var tabs struct{ Windows []struct{ Label string } }
+		if err := rex(&tabs, "window", "ls", "-s", "idle", "--json"); err != nil || !slices.Contains(tabs.Windows, struct{ Label string }{"plan.md"}) {
+			t.Errorf("review tab %s (%v)", tabs.Windows, err)
+		}
+		lookPath := filepath.Join(dir, "state", "redline", "look")
+		setZoom := func(key string, steps int) {
+			t.Helper()
+			if err := rex(nil, "send", "-s", "idle", "-b", first.Block, key); err != nil {
+				t.Fatal(err)
+			}
+			wait(t, "saved preview zoom", func() bool {
+				var look struct{ Zoom int }
+				return json.Unmarshal([]byte(read(lookPath)), &look) == nil && look.Zoom == steps
+			})
+		}
+		setZoom("+", 1)
+		setZoom("0", 0)
+		wait(t, "reading width restored", func() bool {
+			frame := screen(first.Block)
+			if !strings.Contains(frame, "Plan") || !strings.Contains(frame, "Reading width") {
+				return false
+			}
+			t.Log(strings.TrimSpace(frame[strings.LastIndex(strings.TrimRight(frame, "\n"), "\n")+1:]))
+			return true
+		})
+		if err := act(&again, "redline", "file=docs/plan.md"); err != nil || again.Block != first.Block {
+			t.Errorf("%v: opened a second reviewer %+v", err, again)
+		}
+		if err := act(&other, "redline_split", "file=docs/old.md"); err != nil || other.Block == first.Block {
+			t.Errorf("%v: %+v", err, other)
+		}
+		if err := act(&other, "redline", "file=docs/none.md"); err == nil {
+			t.Error("a missing file should fail")
+		}
+
+		var res result
+		if err := act(&res, "redline_comment", "file=docs/plan.md", "lines=1", "text=!! too short"); err != nil || res.ID != "c1" {
+			t.Fatalf("%v %+v", err, res)
+		}
+		wait(t, "the comment on screen", func() bool { return strings.Contains(screen(first.Block), "too short") })
+		if err := rex(nil, "send", "-s", "idle", "-b", first.Block, "G"); err != nil {
+			t.Fatal(err)
+		}
+		if err := rex(&res, "do", "-s", "idle", "-b", first.Block, "--json", "redline_comment", "text=? and this"); err != nil || res.ID != "c2" || res.File != newest || res.Lines != "1-1" {
+			t.Errorf("comment at the cursor: %v %+v", err, res)
+		}
+		if err := act(&res, "redline_export", "file=docs/plan.md", "to=file"); err != nil || !strings.Contains(read(res.Saved), "too short") {
+			t.Errorf("export: %v %+v", err, res)
+		}
+		saved := res.Saved
+		if err := act(&res, "redline_export", "file=docs/plan.md", "to=file"); err != nil || res.Saved == saved {
+			t.Errorf("the second export replaced the first: %v %+v", err, res)
+		}
+		if err := act(&res, "redline_export", "file=docs/plan.md", "to=clipboard"); err != nil || !strings.HasPrefix(read(copied), "UTF-8\n# Review: changes requested") {
+			t.Errorf("copy: %v %q", err, read(copied))
+		}
+		os.WriteFile(idleLog, nil, 0o600)
+		if err := act(&res, "redline_send", "file=docs/plan.md", "note=from the palette"); err != nil || !strings.Contains(res.Message, "Sent 2 comments") {
+			t.Errorf("send: %v %+v", err, res)
+		}
+		wait(t, "the review from the palette", func() bool { return strings.HasSuffix(read(idleLog), "\x1b[201~\r") })
+		if got := read(idleLog); !strings.Contains(got, "from the palette") || !strings.Contains(got, "too short") || !strings.Contains(got, "and this") {
+			t.Errorf("the agent got %q", got)
+		}
+		if err := act(&res, "redline_send", "file=docs/plan.md", "note="); err == nil {
+			t.Error("sent the same comments twice")
+		}
+
+		if err := act(&res, "redline_changed"); err == nil {
+			t.Errorf("nothing changed yet, but opened %+v", res)
+		}
+		write(t, "docs/old.md", "# Old\n\nnow with more text")
+		if err := act(&res, "redline_changed"); err != nil || res.Files != 1 {
+			t.Fatalf("changed: %v %+v", err, res)
+		}
+		wait(t, "the changed file", func() bool { return strings.Contains(screen(res.Block), "now with more text") })
 	})
-	if err := act(&again, "redline", "file=docs/plan.md"); err != nil || again.Block != first.Block {
-		t.Errorf("%v: opened a second reviewer %+v", err, again)
-	}
-	if err := act(&other, "redline_split", "file=docs/old.md"); err != nil || other.Block == first.Block {
-		t.Errorf("%v: %+v", err, other)
-	}
-	if err := act(&other, "redline", "file=docs/none.md"); err == nil {
-		t.Error("a missing file should fail")
-	}
-
-	var res result
-	if err := act(&res, "redline_comment", "file=docs/plan.md", "lines=1", "text=!! too short"); err != nil || res.ID != "c1" {
-		t.Fatalf("%v %+v", err, res)
-	}
-	wait("the comment on screen", func() bool { return strings.Contains(screen(first.Block), "too short") })
-	if err := rex(nil, "send", "-s", "idle", "-b", first.Block, "G"); err != nil {
-		t.Fatal(err)
-	}
-	if err := rex(&res, "do", "-s", "idle", "-b", first.Block, "--json", "redline_comment", "text=? and this"); err != nil || res.ID != "c2" || res.File != newest || res.Lines != "1-1" {
-		t.Errorf("comment at the cursor: %v %+v", err, res)
-	}
-	if err := act(&res, "redline_export", "file=docs/plan.md", "to=file"); err != nil || !strings.Contains(read(res.Saved), "too short") {
-		t.Errorf("export: %v %+v", err, res)
-	}
-	saved := res.Saved
-	if err := act(&res, "redline_export", "file=docs/plan.md", "to=file"); err != nil || res.Saved == saved {
-		t.Errorf("the second export replaced the first: %v %+v", err, res)
-	}
-	if err := act(&res, "redline_export", "file=docs/plan.md", "to=clipboard"); err != nil || !strings.HasPrefix(read(copied), "UTF-8\n# Review: changes requested") {
-		t.Errorf("copy: %v %q", err, read(copied))
-	}
-	os.WriteFile(idleLog, nil, 0o600)
-	if err := act(&res, "redline_send", "file=docs/plan.md", "note=from the palette"); err != nil || !strings.Contains(res.Message, "Sent 2 comments") {
-		t.Errorf("send: %v %+v", err, res)
-	}
-	wait("the review from the palette", func() bool { return strings.HasSuffix(read(idleLog), "\x1b[201~\r") })
-	if got := read(idleLog); !strings.Contains(got, "from the palette") || !strings.Contains(got, "too short") || !strings.Contains(got, "and this") {
-		t.Errorf("the agent got %q", got)
-	}
-	if err := act(&res, "redline_send", "file=docs/plan.md", "note="); err == nil {
-		t.Error("sent the same comments twice")
-	}
-
-	if err := act(&res, "redline_changed"); err == nil {
-		t.Errorf("nothing changed yet, but opened %+v", res)
-	}
-	write("docs/old.md", "# Old\n\nnow with more text")
-	if err := act(&res, "redline_changed"); err != nil || res.Files != 1 {
-		t.Fatalf("changed: %v %+v", err, res)
-	}
-	wait("the changed file", func() bool { return strings.Contains(screen(res.Block), "now with more text") })
-
-	if err := act(&res, "redline_folder", "dir=docs"); err != nil || res.Block == "" {
-		t.Fatalf("folder: %v %+v", err, res)
-	}
-	wait("the folder", func() bool {
-		s := screen(res.Block)
-		return strings.Contains(s, " Files ") && strings.Contains(s, "old.md")
+	t.Run("folder", func(t *testing.T) {
+		var res result
+		if err := act(&res, "redline_folder", "dir=docs"); err != nil || res.Block == "" {
+			t.Fatalf("folder: %v %+v", err, res)
+		}
+		wait(t, "the folder", func() bool {
+			s := screen(res.Block)
+			return strings.Contains(s, " Files ") && strings.Contains(s, "old.md")
+		})
+		if err := act(&res, "redline_folder", "dir=nowhere"); err == nil {
+			t.Error("a missing folder should fail")
+		}
 	})
-	if err := act(&res, "redline_folder", "dir=nowhere"); err == nil {
-		t.Error("a missing folder should fail")
-	}
 }

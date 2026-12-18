@@ -14,20 +14,28 @@ func TestCorpus(t *testing.T) {
 	if dir == "" {
 		t.Skip("set CORPUS to a folder of .mmd files")
 	}
-	files, _ := filepath.Glob(filepath.Join(dir, "*.mmd"))
-	bad, wide := 0, 0
+	files, err := filepath.Glob(filepath.Join(dir, "*.mmd"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) == 0 {
+		t.Fatalf("no .mmd files in %s", dir)
+	}
+	wide := 0
 	most := 120
 	fmt.Sscan(os.Getenv("W"), &most)
 	for _, f := range files {
-		src, _ := os.ReadFile(f)
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
 		began := time.Now()
 		c, err := Mermaid(string(src), most)
 		if d := time.Since(began); d > 30*time.Millisecond {
 			t.Logf("%s: took %v, %d lines", filepath.Base(f), d, strings.Count(string(src), "\n"))
 		}
 		if err != nil {
-			bad++
-			t.Logf("%s: %v", filepath.Base(f), err)
+			t.Errorf("%s: %v", filepath.Base(f), err)
 			continue
 		}
 		if m := missing(string(src), c); m != "" {
@@ -38,32 +46,5 @@ func TestCorpus(t *testing.T) {
 			t.Logf("%s: %d wide: %s", filepath.Base(f), c.W, strings.SplitN(string(src), "\n", 2)[0])
 		}
 	}
-	t.Logf("%d diagrams, %d failed, %d wider than %d", len(files), bad, wide, most)
-}
-
-func TestShow(t *testing.T) {
-	for _, f := range strings.Fields(os.Getenv("SHOW")) {
-		src, err := os.ReadFile(f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		w := 100
-		c, err := Mermaid(string(src), w)
-		if err != nil {
-			t.Fatal(err)
-		}
-		os.Stdout.WriteString(filepath.Base(f) + "\n" + c.String() + "\n")
-	}
-}
-
-func TestShowASCII(t *testing.T) {
-	for _, f := range strings.Fields(os.Getenv("ART")) {
-		src, _ := os.ReadFile(f)
-		c, ok := ASCII(strings.Split(string(src), "\n"))
-		if !ok {
-			t.Log(f, "not a drawing")
-			continue
-		}
-		os.Stdout.WriteString(filepath.Base(f) + "\n" + c.String() + "\n")
-	}
+	t.Logf("%d diagrams, %d wider than %d", len(files), wide, most)
 }

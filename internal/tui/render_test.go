@@ -2,7 +2,6 @@ package tui
 
 import (
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -54,14 +53,11 @@ func TestRender(t *testing.T) {
 }
 
 func TestRenderKeepsEverything(t *testing.T) {
-	files, _ := filepath.Glob("../../../docs/*.md")
-	more, _ := filepath.Glob("../../../temp_docs/*.md")
-	files = append(files, append(more, "../../README.md")...)
 	squash := func(s string) string { return regexp.MustCompile(`[\s\x1f│─┼╭━]+`).ReplaceAllString(s, "") }
-	for _, f := range files {
+	for _, f := range []string{"../../README.md", "../testdata/review.txt"} {
 		src, err := os.ReadFile(f)
 		if err != nil {
-			continue
+			t.Fatal(err)
 		}
 		for _, w := range []int{40, 83, 160} {
 			r, us, _ := render(string(src), w)

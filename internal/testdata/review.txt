@@ -1,0 +1,23 @@
+---
+title: Release review
+---
+# Release review
+
+> Check **every** [change](#changes) before shipping.
+>
+> - [x] Read the summary
+> - [ ] Verify the rollback plan
+>   - Confirm the previous version is still available.
+
+## Changes
+
+日本語の長い文章と English words wrap across the same line.
+
+| Component | Status |
+| --- | --- |
+| Reader | Ready |
+| Export | Pending |
+
+```go
+fmt.Println("ready")
+```

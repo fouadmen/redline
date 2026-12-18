@@ -3,7 +3,6 @@ package mdparse
 import (
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -119,14 +118,11 @@ func FuzzCoverage(f *testing.F) {
 }
 
 func TestCoverageOfRealFiles(t *testing.T) {
-	for _, pattern := range []string{"../../README.md", "../../../docs/*.md", "../../../temp_docs/*.md", "../../../temp_docs/*/*.md"} {
-		files, _ := filepath.Glob(pattern)
-		for _, f := range files {
-			src, err := os.ReadFile(f)
-			if err != nil {
-				t.Fatal(err)
-			}
-			checkCoverage(t, f, string(src))
+	for _, f := range []string{"../../README.md", "../testdata/review.txt"} {
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
 		}
+		checkCoverage(t, f, string(src))
 	}
 }
