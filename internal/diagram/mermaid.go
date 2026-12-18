@@ -1,3 +1,4 @@
+// Package diagram renders Mermaid diagrams and ASCII drawings on a character grid.
 package diagram
 
 import (

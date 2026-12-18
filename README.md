@@ -78,3 +78,9 @@ Run `redline --help` for the full command list.
 ## Development
 
 Run `go vet ./...` and `go test ./...`. The Rex integration test starts a private server and skips when Rex is unavailable.
+
+To lint the staged project before each commit, install `golangci-lint` v2 and enable the hook once per clone.
+
+```sh
+git config --local core.hooksPath .githooks
+```

@@ -1,3 +1,4 @@
+// Package review stores feedback separately from Markdown files and tracks comments across revisions.
 package review
 
 import (

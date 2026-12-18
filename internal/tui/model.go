@@ -1,3 +1,4 @@
+// Package tui provides the terminal interface for reading and reviewing Markdown.
 package tui
 
 import (

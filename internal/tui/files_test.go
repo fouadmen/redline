@@ -53,8 +53,8 @@ func names(tr *tree) string {
 	return strings.Join(out, "\n")
 }
 
-func (tr *tree) find(name string) int {
-	for i, n := range tr.rows {
+func (t *tree) find(name string) int {
+	for i, n := range t.rows {
 		if n.name == name {
 			return i
 		}

@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+
+staged=$(mktemp -d)
+trap 'rm -rf "$staged"' EXIT
+git checkout-index --all --prefix="$staged/"
+(cd "$staged" && golangci-lint run ./...)

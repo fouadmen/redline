@@ -1,3 +1,4 @@
+// Package rex discovers coding agents in Rex and sends them reviews.
 package rex
 
 import (

@@ -1,3 +1,4 @@
+// Package mdparse parses Markdown into blocks and inline spans while preserving source line ranges.
 package mdparse
 
 import (
