@@ -37,3 +37,70 @@ func TestStdin(t *testing.T) {
 		}
 	}
 }
+
+func TestSkillShow(t *testing.T) {
+	want, err := os.ReadFile(".skills/redline/SKILL.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.CreateTemp(t.TempDir(), "guide")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	defer func() { os.Stdout = stdout }()
+	os.Stdout = f
+	if err := errors.Join(run([]string{"skill", "show"}), f.Close()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(f.Name())
+	if err != nil || string(got) != string(want) {
+		t.Fatalf("skill show differs from SKILL.md, error %v", err)
+	}
+}
+
+func TestProjectSkill(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := run([]string{"skill", "setup"}); err == nil {
+		t.Fatal("setup outside a repository succeeded")
+	}
+	if err := os.Mkdir(".git", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const path = ".agents/skills/redline/SKILL.md"
+	call := func(args ...string) {
+		t.Helper()
+		if err := run(append([]string{"skill"}, args...)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(path, want string) {
+		t.Helper()
+		got, err := os.ReadFile(path)
+		if want == "" && errors.Is(err, os.ErrNotExist) {
+			return
+		}
+		if err != nil || string(got) != want {
+			t.Fatalf("%s = %q, error %v", path, got, err)
+		}
+	}
+	call("status")
+	call("setup", "--dry-run")
+	check(path, "")
+	call("setup", "--agent", "codex")
+	call("setup", "--agent", "pi")
+	check(".claude/skills/redline/SKILL.md", "")
+	call("remove", "--dry-run")
+	check(path, skillStub())
+	call("remove")
+	call("remove")
+	check(path, "")
+	if err := os.WriteFile(path, []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"skill", "setup"}); err == nil {
+		t.Fatal("expected conflict")
+	}
+	call("remove")
+	check(path, "mine")
+}

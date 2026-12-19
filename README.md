@@ -79,7 +79,16 @@ redline ask plan.md            # Wait for a review and print it
 
 In Rex, `ask` tries to open the document automatically. Otherwise, open the same file in another terminal. Add feedback or a decision and press `S` to return the review to the waiting command.
 
-Run `redline --help` for the full command list.
+Run `redline --help` for the full command list. Use `redline skill show` to read the [agent guide](.skills/redline/SKILL.md) shipped with your binary.
+
+Inside a Git repository, `redline skill setup` adds a short instruction to run `redline skill show` in `.agents/skills/redline/` (Codex, OpenCode and Pi) and `.claude/skills/redline/` (Claude Code). The agent needs `redline` on its `PATH`. Setup leaves account settings alone.
+
+```sh
+redline skill setup --dry-run       # Preview the paths
+redline skill setup --agent codex   # Use only the shared .agents folder
+redline skill status                # Check both locations
+redline skill remove                # Keep edited files
+```
 
 ## Development
 

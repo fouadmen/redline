@@ -28,6 +28,7 @@ const usage = `Review Markdown in the terminal.
   redline --changed [DIR]        only files that changed since your last review
 
 For agents and scripts:
+  redline skill                  manage the project skill or show the agent guide
   redline ask FILE               open FILE for review, wait, print the review
   redline list FILE [--json]     show the open comments
   redline add FILE LINES TEXT    comment on a line (12) or lines (12-15)
@@ -70,6 +71,8 @@ func run(args []string) error {
 	case "-h", "--help", "help":
 		fmt.Print(usage)
 		return nil
+	case "skill":
+		return skill(args[1:])
 	case "ask":
 		return ask(args[1:])
 	case "docs":
