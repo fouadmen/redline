@@ -95,6 +95,7 @@ func (m *model) previewLargeDocument(src string, rev *review.Review) bool {
 		return false
 	}
 	m.src, m.doc, m.rev = src[:cut], mdparse.Parse(src[:cut]), &review.Review{Path: rev.Path}
+	m.pictures = nil
 	m.hash, m.hunks, m.sections = "", nil, sections(m.doc)
 	m.partial = true
 	m.readProgress()
@@ -148,6 +149,7 @@ func (m *model) take(src string, rev *review.Review) error {
 		}
 	}
 	m.src, m.hash, m.doc = src, review.Hash(src), doc
+	m.loadPictures()
 	path := m.path
 	m.jobs = append(m.jobs, func() after {
 		lint := review.Lint(path, doc)

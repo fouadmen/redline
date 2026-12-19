@@ -31,11 +31,12 @@ const (
 
 type item struct {
 	unit
-	comment *review.Comment
-	changed bool
-	off     int
-	x       int
-	side    bool
+	imageCols, imageRows int
+	comment              *review.Comment
+	changed              bool
+	off                  int
+	x                    int
+	side                 bool
 }
 
 type section struct {
@@ -78,6 +79,10 @@ type model struct {
 
 	w, h                 int
 	scr                  screen
+	graphics             bool
+	cancelPictures       func()
+	cellRatio            float64
+	pictures             map[int]*picture
 	look                 look
 	t                    *theme
 	cache                *cache
@@ -197,6 +202,9 @@ func (m *model) run(t *terminal) (err error) {
 	if err := m.draw(); err != nil {
 		return err
 	}
+	if m.path != "" && os.Getenv("TERM_PROGRAM") == "rex" {
+		m.writeControl(askGraphics)
+	}
 	m.asked = m.path != "" && review.Asked(m.path)
 	m.report()
 	if m.look.Theme == "" {
@@ -239,7 +247,16 @@ func (m *model) loop(t *terminal) error {
 	}
 	var frames <-chan time.Time
 	handle := func(e event) {
+		if e.graphics && !m.graphics {
+			m.graphics = true
+			m.measureCells(t)
+			m.loadPictures()
+			return
+		}
 		if e.size {
+			if m.graphics {
+				m.measureCells(t)
+			}
 			m.resize(t.size())
 			return
 		}

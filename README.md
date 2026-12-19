@@ -55,6 +55,12 @@ In the file tree, move with `j` and `k`, expand or collapse folders with `l` and
 
 Redline renders tables, ASCII drawings, and Mermaid flowcharts, sequence diagrams, state diagrams, class diagrams, entity diagrams, pie charts, and mind maps. Other Mermaid diagrams appear as source. Open a drawing with `Enter`, pan with `h j k l`, and rotate with `r`.
 
+## Images in Rex
+
+Put an image in its own paragraph, for example `![Checkout](diagrams/checkout.svg)`. Use a relative path inside the Markdown file’s folder or a subfolder.
+
+Reading view shows PNG, JPEG and the first frame of GIF files. SVG needs `rsvg-convert` on your `PATH` (on macOS, run `brew install librsvg`). Redline shows alt text for inline, remote, missing or oversized images. It never downloads images. Source and diff views stay text-only.
+
 ## Rex integration
 
 If you use Rex, run `./install.sh` from the repository with the `rex` command on your `PATH`. The script builds `~/.local/bin/redline`, installs `redline.lua` in your Rex config directory, and reloads Rex. It backs up `init.lua` as `init.lua.before-redline` before adding the bindings.

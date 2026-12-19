@@ -133,6 +133,7 @@ func (m *model) paint() {
 	base := style{fg: t.text, bg: t.ground}
 	s.fill(0, 0, m.w, m.h, base)
 	s.cursorX = -1
+	s.pictures = s.pictures[:0]
 	if m.zoom != nil {
 		m.paintZoom()
 		return
@@ -177,6 +178,14 @@ func (m *model) paintBody(h int) {
 		edge := min(x, m.col)
 		y0 := headRows + it.off - top
 		from, to := max(y0, headRows), min(y0+len(it.lines), headRows+h)
+		if rows := it.imageRows; rows > 0 && !m.help && m.pick == nil && m.treeEdge() <= x {
+			if bottom := min(to, y0+rows); bottom > from {
+				p := m.pictures[it.block]
+				skip := (from - y0) * p.height / rows
+				height := max(1, (bottom-y0)*p.height/rows-skip)
+				s.pictures = append(s.pictures, placement{p, x + (m.room-it.imageCols)/2, from, it.imageCols, bottom - from, skip, height})
+			}
+		}
 		end := max(it.w, m.room)
 		if it.side {
 			edge, end = x, m.margin-2

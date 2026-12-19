@@ -315,13 +315,14 @@ type cell struct {
 }
 
 type screen struct {
-	w, h          int
-	cells, shown  []cell
-	cursorX       int
-	cursorY       int
-	buf           []byte
-	links         *linkTable
-	cursorVisible bool
+	w, h               int
+	cells, shown       []cell
+	cursorX            int
+	cursorY            int
+	buf                []byte
+	links              *linkTable
+	cursorVisible      bool
+	pictures, previous []placement
 }
 
 func (s *screen) linkAt(x, y int) string {
@@ -481,6 +482,9 @@ func (s *screen) flush() []byte {
 	if !changed {
 		b = b[:start]
 	}
+	before := len(b)
+	b = s.flushPictures(b, fresh)
+	changed = changed || len(b) != before
 	if s.cursorX >= 0 {
 		b = append(b, "\x1b["...)
 		b = strconv.AppendInt(b, int64(s.cursorY+1), 10)

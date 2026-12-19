@@ -29,6 +29,7 @@ type event struct {
 	x, y       int
 	focus      string
 	size       bool
+	graphics   bool
 	background terminalBackground
 }
 
@@ -221,6 +222,9 @@ func parseEscape(b []byte) (event, int) {
 				return event{}, len(b)
 			}
 			return event{}, 0
+		}
+		if string(b[1:end]) == "_Gi=31;OK" {
+			return event{graphics: true}, end + skip
 		}
 		return event{background: parseBackground(string(b[2:end]))}, end + skip
 	case 0x1b:

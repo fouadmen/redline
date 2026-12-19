@@ -93,6 +93,9 @@ func (m *model) layout() {
 	hunk := 0
 	for i, u := range units {
 		it := item{unit: u}
+		if p := m.pictures[u.block]; p != nil && m.view == viewRead && m.cellRatio > 0 && m.col+m.room <= m.w-2 && m.bodyHeight() > 1 {
+			m.reservePicture(&it, p)
+		}
 		if u.w > m.room || u.centered {
 			it.x = (m.room - u.w) / 2
 		}
@@ -110,7 +113,7 @@ func (m *model) layout() {
 			row += u.gap
 		}
 		it.off = row
-		row += len(u.lines)
+		row += len(it.lines)
 		items = append(items, it)
 		for _, c := range with[i] {
 			w := r.wrapper()
