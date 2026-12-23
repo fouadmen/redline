@@ -43,6 +43,8 @@ func Mermaid(src string, maxW int) (c *Canvas, err error) {
 		return drawGantt(src, maxW)
 	case "timeline":
 		return drawTimeline(src, maxW)
+	case "journey":
+		return drawJourney(src, maxW)
 	default:
 		return nil, fmt.Errorf("%s diagrams are not drawn yet", kind)
 	}

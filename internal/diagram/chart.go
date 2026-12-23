@@ -121,6 +121,17 @@ func finiteNumber(s string) (float64, bool) {
 	return v, err == nil && !math.IsNaN(v) && !math.IsInf(v, 0)
 }
 
+func shortNumber(v float64) string {
+	if a := math.Abs(v); a >= 1e15 || a != 0 && a < 1e-6 {
+		return strconv.FormatFloat(v, 'g', 4, 64)
+	}
+	s := strings.TrimRight(strings.TrimRight(strconv.FormatFloat(v, 'f', 6, 64), "0"), ".")
+	if s == "-0" {
+		return "0"
+	}
+	return s
+}
+
 func blankCanvas(w, h int) (*Canvas, error) {
 	if w < 0 || h < 0 || w > maxCells || h > maxCells || w*h > maxCells {
 		return nil, errTooBig
