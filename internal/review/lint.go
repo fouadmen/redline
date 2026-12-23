@@ -184,7 +184,8 @@ func Lint(path string, d *mdparse.Doc) []Finding {
 
 		for _, l := range d.BlockLinks(b) {
 			t, ok := Resolve(path, l.URL)
-			if !ok || (path == "" && t.Path != "") {
+			isSiteRoute := d.Refs.MDX && strings.HasPrefix(l.URL, "/")
+			if !ok || isSiteRoute || (path == "" && t.Path != "") {
 				continue
 			}
 			td := d

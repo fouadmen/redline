@@ -9,11 +9,21 @@ import (
 	"redline/internal/review"
 )
 
-func TestMonkey(t *testing.T) {
+const everyFeature = "---\ntitle: x\n---\n\n<div align=\"center\">\n\n# All\n\n</div>\n\n[TOC]\n\nText[^1] $x^2$ <kbd>K</kbd> [[other]] ==m==\n\n" +
+	"> [!TIP]- Fold\n> - a\n>\n>   ```js {1} showLineNumbers\n>   x\n>   ```\n\n<details><summary>More</summary>\n\n## Inside\n\ntext\n\n</details>\n\n" +
+	"Term\n: meaning\n\n$$\n\\frac{a}{b}\n$$\n\n<table><tr><th>a</th></tr><tr><td>1<br>2</td></tr></table>\n\n```csv\na,b\n1,2\n```\n\n" +
+	"```mermaid\npie\n\"a\" : 1\n```\n\n---\n\n:::note\n!!! tip\n    deep\n:::\n\n[^1]: A [link](other.md#b).\n"
+
+func TestMonkey(t *testing.T) { pressRandomKeys(t, sample, 0) }
+
+func TestMonkeyOnEveryFeature(t *testing.T) { pressRandomKeys(t, everyFeature, 1000) }
+
+func pressRandomKeys(t *testing.T, src string, firstSeed uint64) {
+	t.Helper()
 	keys := strings.Split("j k J K ] [ } { ) ( g G n N / space u o t v D h w L c s x e d C a R m y Y f S ? T z left right F : Z p P B shift+enter enter enter enter esc esc tab backspace ctrl+s ctrl+d ctrl+u up down y !!words b", " ")
-	for seed := range uint64(60) {
+	for seed := firstSeed; seed < firstSeed+40; seed++ {
 		rnd := rand.New(rand.NewPCG(seed, 1))
-		m := open(t, sample)
+		m := open(t, src)
 		m.resize(24+rnd.IntN(200), 8+rnd.IntN(40))
 		var log []string
 		for range 300 {
