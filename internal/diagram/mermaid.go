@@ -49,6 +49,8 @@ func Mermaid(src string, maxW int) (c *Canvas, err error) {
 		return drawQuadrant(src, maxW)
 	case "xychart", "xychart-beta":
 		return drawXY(src, maxW)
+	case "radar", "radar-beta":
+		return drawRadar(src, maxW)
 	default:
 		return nil, fmt.Errorf("%s diagrams are not drawn yet", kind)
 	}

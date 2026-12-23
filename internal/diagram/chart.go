@@ -130,6 +130,18 @@ func skipAccessible(lines []chartLine, i int) (last int, found bool, err error) 
 	return i, true, nil
 }
 
+func uncomment(s string) string {
+	quoted := false
+	for i := 0; i < len(s); i++ {
+		if s[i] == '"' {
+			quoted = !quoted
+		} else if !quoted && strings.HasPrefix(s[i:], "%%") {
+			return strings.TrimSpace(s[:i])
+		}
+	}
+	return s
+}
+
 func cantRead(s string) error { return fmt.Errorf("can't read %.60q", s) }
 
 func finiteNumber(s string) (float64, bool) {
