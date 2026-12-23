@@ -31,18 +31,18 @@ type Agent struct {
 
 const appBinary = "Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
 
-// Command prepares a run of the rex program. The Mac app's server runs actions
-// with a bare PATH that doesn't hold it, so look where the app keeps it too.
-func Command(args ...string) *exec.Cmd {
-	name := "rex"
-	if _, err := exec.LookPath(name); err != nil {
-		if home, err := os.UserHomeDir(); err == nil {
-			if p := filepath.Join(home, appBinary); fileExists(p) {
-				name = p
-			}
-		}
+func Command(args ...string) *exec.Cmd { return exec.Command(findProgram(), args...) }
+
+func findProgram() string {
+	const nameOnPath = "rex"
+	if _, err := exec.LookPath(nameOnPath); err == nil {
+		return nameOnPath
 	}
-	return exec.Command(name, args...)
+	home, err := os.UserHomeDir()
+	if insideMacApp := filepath.Join(home, appBinary); err == nil && fileExists(insideMacApp) {
+		return insideMacApp
+	}
+	return nameOnPath
 }
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
@@ -76,7 +76,8 @@ func run(args map[string]any) ([]Agent, error) {
 		return nil, errors.New(res.Error)
 	}
 	var agents []Agent
-	if string(res.Agents) == "{}" { // Lua's empty table
+	const emptyLuaTable = "{}"
+	if string(res.Agents) == emptyLuaTable {
 		return nil, nil
 	}
 	return agents, json.Unmarshal(res.Agents, &agents)

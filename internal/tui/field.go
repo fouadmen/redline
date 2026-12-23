@@ -57,6 +57,15 @@ func (f *field) remove(from, to int) {
 	f.cur = from
 }
 
+func (f *field) turnBackslashIntoNewLine() bool {
+	if f.cur == 0 || f.text[f.cur-1] != '\\' {
+		return false
+	}
+	f.remove(f.cur-1, f.cur)
+	f.insert("\n")
+	return true
+}
+
 func (f *field) back(i int) int {
 	if i <= 0 {
 		return 0

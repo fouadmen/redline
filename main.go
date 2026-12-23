@@ -48,7 +48,7 @@ For agents and scripts:
 Start a comment with !! blocker, ! issue, ? question, ~ nit, or + praise.
 `
 
-var version = "dev" // release.sh fills this in
+var version = "dev"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {

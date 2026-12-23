@@ -13,11 +13,10 @@ import (
 )
 
 //go:embed .skills/redline/SKILL.md
-var guide string
+var guideInBinary string
 
-// Keep the guide in the binary so an upgrade also updates installed skills.
-func skillStub() string {
-	header, _, _ := strings.Cut(guide, "\n---\n")
+func skillStubPointingToBinary() string {
+	header, _, _ := strings.Cut(guideInBinary, "\n---\n")
 	return header + "\n---\n\nRun `redline skill show` and follow the guide it prints.\n"
 }
 
@@ -66,7 +65,7 @@ func skill(args []string) error {
 		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
 	}
 	if cmd == "show" {
-		_, err := fmt.Print(guide)
+		_, err := fmt.Print(guideInBinary)
 		return err
 	}
 	if !project {
@@ -125,13 +124,13 @@ func skillFile(root *os.Root, path, cmd string, dry bool) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		_, err = f.WriteString(skillStub())
+		_, err = f.WriteString(skillStubPointingToBinary())
 		return "installed", errors.Join(err, f.Close())
 	}
 	if err != nil {
 		return "", err
 	}
-	if string(data) != skillStub() {
+	if string(data) != skillStubPointingToBinary() {
 		if cmd == "setup" {
 			return "", fmt.Errorf("%s already contains a different skill", path)
 		}

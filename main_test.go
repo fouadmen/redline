@@ -96,7 +96,7 @@ func TestProjectSkill(t *testing.T) {
 	call("setup", "--agent", "pi")
 	check(".claude/skills/redline/SKILL.md", "")
 	call("remove", "--dry-run")
-	check(path, skillStub())
+	check(path, skillStubPointingToBinary())
 	call("remove")
 	call("remove")
 	check(path, "")

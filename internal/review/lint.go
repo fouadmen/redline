@@ -28,9 +28,7 @@ var (
 	reTagName  = regexp.MustCompile(`^</?([a-zA-Z][a-zA-Z0-9-]*)`)
 )
 
-// Tags GitHub shows. It drops any other, so a placeholder such as <date>
-// vanishes from the page.
-var shownTags = strings.Fields(`a abbr b bdo blockquote br caption center cite code col colgroup dd del details
+var tagsShownByGitHub = strings.Fields(`a abbr b bdo blockquote br caption center cite code col colgroup dd del details
 	dfn div dl dt em figcaption figure font h1 h2 h3 h4 h5 h6 hr i img ins kbd li mark ol p picture pre q rp rt ruby s
 	samp section small source span strike strong sub summary sup svg table tbody td tfoot th thead time tr tt ul var video wbr`)
 
@@ -54,15 +52,19 @@ func Resolve(doc, link string) (Target, bool) {
 	switch {
 	case path == "":
 	case doc == "":
-	case strings.HasPrefix(path, "/"): // from the repository's root, as on GitHub
-		root := Root(filepath.Dir(doc))
-		if _, err := os.Stat(filepath.Join(root, path)); err == nil {
-			path = filepath.Join(root, path)
+	case strings.HasPrefix(path, "/"):
+		if inRepository := filepath.Join(Root(filepath.Dir(doc)), path); exists(inRepository) {
+			path = inRepository
 		}
 	default:
 		path = filepath.Join(filepath.Dir(doc), path)
 	}
 	return Target{path, anchor}, true
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 func Root(dir string) string {
@@ -174,7 +176,7 @@ func Lint(path string, d *mdparse.Doc) []Finding {
 				if sp.Style&mdparse.SHTML == 0 {
 					continue
 				}
-				if m := reTagName.FindStringSubmatch(sp.Text); m != nil && !slices.Contains(shownTags, strings.ToLower(m[1])) {
+				if m := reTagName.FindStringSubmatch(sp.Text); m != nil && !slices.Contains(tagsShownByGitHub, strings.ToLower(m[1])) {
 					add(b.Start, "GitHub hides %s, it looks like an HTML tag", sp.Text)
 				}
 			}

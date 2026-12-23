@@ -417,14 +417,9 @@ func (m *model) editKey(k string) cmd {
 	case k == "shift+enter" || k == "alt+enter":
 		e.f.insert("\n")
 	case k == "enter" && !e.multi:
-		// A backslash right before the cursor asks for a new line too, for
-		// terminals that can't tell shift+enter from enter.
-		if i := e.f.cur; i > 0 && e.f.text[i-1] == '\\' {
-			e.f.remove(i-1, i)
-			e.f.insert("\n")
-			break
+		if !e.f.turnBackslashIntoNewLine() {
+			return finish()
 		}
-		return finish()
 	case k == "enter":
 		e.f.insert("\n")
 	default:

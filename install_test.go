@@ -11,19 +11,16 @@ import (
 	"testing"
 )
 
-// The installer runs the way "curl ... | sh" runs it: from standard input, in
-// another folder, on a machine without Go. The programs in testdata/machine and
-// testdata/rex stand in for uname, sysctl and rex, and read what to say from env.
-type machine struct {
+type machineWithoutGo struct {
 	t             *testing.T
 	home, release string
 	path          string
 	env           []string
 }
 
-func newMachine(t *testing.T, system, chip string, env ...string) machine {
+func newMachine(t *testing.T, system, chip string, env ...string) machineWithoutGo {
 	t.Helper()
-	return machine{t, t.TempDir(), t.TempDir(), here(t, "testdata/machine") + ":/usr/bin:/bin", append(env, "FAKE_SYSTEM="+system, "FAKE_CHIP="+chip)}
+	return machineWithoutGo{t, t.TempDir(), t.TempDir(), here(t, "testdata/machine") + ":/usr/bin:/bin", append(env, "FAKE_SYSTEM="+system, "FAKE_CHIP="+chip)}
 }
 
 func here(t *testing.T, path string) string {
@@ -35,14 +32,14 @@ func here(t *testing.T, path string) string {
 	return path
 }
 
-func (m machine) write(path, text string, mode os.FileMode) {
+func (m machineWithoutGo) write(path, text string, mode os.FileMode) {
 	m.t.Helper()
 	if err := errors.Join(os.MkdirAll(filepath.Dir(path), 0o700), os.WriteFile(path, []byte(text), mode)); err != nil {
 		m.t.Fatal(err)
 	}
 }
 
-func (m machine) read(path string) string {
+func (m machineWithoutGo) read(path string) string {
 	b, err := os.ReadFile(filepath.Join(m.home, path))
 	if err != nil {
 		return ""
@@ -50,7 +47,7 @@ func (m machine) read(path string) string {
 	return string(b)
 }
 
-func (m machine) publish(target string) {
+func (m machineWithoutGo) publish(target string) {
 	m.t.Helper()
 	dir := m.t.TempDir()
 	m.write(filepath.Join(dir, "redline"), "program for "+target, 0o700)
@@ -67,7 +64,7 @@ func (m machine) publish(target string) {
 	m.write(filepath.Join(m.release, "checksums.txt"), fmt.Sprintf("%x  %s\n", sha256.Sum256(b), name), 0o600)
 }
 
-func (m machine) install() (string, error) {
+func (m machineWithoutGo) install() (string, error) {
 	m.t.Helper()
 	script, err := os.Open("install.sh")
 	if err != nil {
@@ -120,13 +117,15 @@ func TestInstallPicksTheDownload(t *testing.T) {
 func TestInstallKeepsTheOldProgram(t *testing.T) {
 	for name, c := range map[string]struct {
 		system, chip, want string
-		spoil              func(m machine)
+		spoil              func(m machineWithoutGo)
 	}{
-		"damaged":  {"Linux", "x86_64", "damaged", func(m machine) { m.write(filepath.Join(m.release, "redline-linux-amd64.tar.gz"), "junk", 0o600) }},
-		"unlisted": {"Linux", "x86_64", "damaged", func(m machine) { m.write(filepath.Join(m.release, "checksums.txt"), "", 0o600) }},
-		"missing":  {"Linux", "aarch64", "", func(machine) {}},
-		"system":   {"FreeBSD", "x86_64", "no download for FreeBSD", func(machine) {}},
-		"chip":     {"Linux", "riscv64", "no download for riscv64", func(machine) {}},
+		"damaged": {"Linux", "x86_64", "damaged", func(m machineWithoutGo) {
+			m.write(filepath.Join(m.release, "redline-linux-amd64.tar.gz"), "junk", 0o600)
+		}},
+		"unlisted": {"Linux", "x86_64", "damaged", func(m machineWithoutGo) { m.write(filepath.Join(m.release, "checksums.txt"), "", 0o600) }},
+		"missing":  {"Linux", "aarch64", "", func(machineWithoutGo) {}},
+		"system":   {"FreeBSD", "x86_64", "no download for FreeBSD", func(machineWithoutGo) {}},
+		"chip":     {"Linux", "riscv64", "no download for riscv64", func(machineWithoutGo) {}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

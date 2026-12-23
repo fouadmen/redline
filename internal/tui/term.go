@@ -307,6 +307,7 @@ func mouseEvent(args string, final byte) event {
 		return event{}
 	}
 	e := event{x: x - 1, y: y - 1}
+	isThumbButton := button&0x83 == 0x80
 	switch {
 	case button&64 != 0 && button&1 == 0:
 		e.mouse = "up"
@@ -314,7 +315,7 @@ func mouseEvent(args string, final byte) event {
 		e.mouse = "down"
 	case button&3 == 0 && button&32 == 0 && final == 'M':
 		e.mouse = "press"
-	case button&0x83 == 0x80 && final == 'M': // the thumb button
+	case isThumbButton && final == 'M':
 		return event{key: "backspace"}
 	default:
 		return event{}
