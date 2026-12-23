@@ -348,6 +348,8 @@ func (l *layout) measure() {
 				h++
 			case double:
 				w += 2
+			case borderless:
+				w, h = w-2, h-2
 			}
 		}
 		if k := arrive[n]; k > 1 && !l.across && n.shape != start && n.shape != end {

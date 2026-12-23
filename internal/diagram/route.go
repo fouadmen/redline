@@ -600,17 +600,19 @@ func (c *Canvas) node(n *node, x0, y0, x1, y1 int) {
 		return
 	}
 	mid := (x0 + x1) / 2
+	if n.shape == borderless {
+		c.lines(n, x0, x1, y0+(y1-y0+1-len(n.lines))/2)
+		return
+	}
 	if n.shape == start || n.shape == end {
 		c.put(mid, (y0+y1)/2, map[shape]string{start: "●", end: "◉"}[n.shape], Strong, n.hue)
 		return
 	}
-	glyphs := map[shape]string{round: "╭╮╰╯─│", circle: "╭╮╰╯─│", store: "╭╮╰╯─│", diamond: "╱╲╲╱─│", double: "╓╖╙╜─║", note: "┌┐└┘┄┆", openSided: "───── ", borderless: "      "}[n.shape]
+	glyphs := map[shape]string{round: "╭╮╰╯─│", circle: "╭╮╰╯─│", store: "╭╮╰╯─│", diamond: "╱╲╲╱─│", double: "╓╖╙╜─║", note: "┌┐└┘┄┆", openSided: "───── "}[n.shape]
 	if glyphs == "" {
 		glyphs = "┌┐└┘─│"
 	}
-	if n.shape != borderless {
-		c.tint(x0, y0, x1, y1, n.hue, n.bg)
-	}
+	c.tint(x0, y0, x1, y1, n.hue, n.bg)
 	c.box(x0, y0, x1, y1, glyphs, Border, n.hue)
 	c.addJunctions(x0, y0, x1, y1, Border, n.hue)
 	if n.borderColor != 0 {
@@ -640,6 +642,10 @@ func (c *Canvas) node(n *node, x0, y0, x1, y1 int) {
 		c.put(x0, y0+1, "(", Border, n.hue)
 		c.put(x1, y0+1, ")", Border, n.hue)
 	}
+	c.lines(n, x0, x1, y)
+}
+
+func (c *Canvas) lines(n *node, x0, x1, y int) {
 	for k, line := range n.lines {
 		c.text(x0+(x1-x0+1-width(line))/2, y+k, line, Text, n.hue)
 	}
