@@ -91,7 +91,7 @@ func TestFolderTree(t *testing.T) {
 		t.Fatalf("showing %s, focus %v", m.path, tr.focus)
 	}
 	work(m)
-	if r, _ := review.Load(arch); r.Baseline != nil {
+	if r, _ := review.Load(arch); r.Seen != "" {
 		t.Fatal("passing over a file kept a baseline")
 	}
 	press(m, "enter")
@@ -99,7 +99,7 @@ func TestFolderTree(t *testing.T) {
 	if tr.focus || !tr.shown {
 		t.Fatalf("after enter: focus %v, shown %v", tr.focus, tr.shown)
 	}
-	if r, _ := review.Load(arch); r.Baseline == nil {
+	if r, _ := review.Load(arch); r.Seen == "" {
 		t.Fatal("opening a file kept no baseline")
 	}
 	press(m, "j")

@@ -43,7 +43,7 @@ func TestLongFileShowsAtOnce(t *testing.T) {
 	m = start()
 	press(m, "j", "c", "?why", "enter")
 	work(m)
-	if r, _ := review.Load(f); len(r.Comments) != 1 || r.Comments[0].Lost || r.Baseline == nil || *r.Baseline != src {
+	if r, _ := review.Load(f); len(r.Comments) != 1 || r.Comments[0].Lost || r.Seen != review.Hash(src) {
 		t.Errorf("%+v", r.Comments)
 	}
 	if m = start(); m.partial {

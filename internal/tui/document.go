@@ -39,13 +39,14 @@ func (m *model) previewFile(path string, line int) error {
 	if err != nil {
 		return err
 	}
+	keepMemoryLow(len(src))
 	m.pendingBaseline = nil
-	if rev.Baseline == nil {
+	if rev.Seen == "" {
 		first := string(src)
 		m.pendingBaseline = func() after {
 			_, err := review.Update(path, func(r *review.Review) error {
-				if r.Baseline == nil {
-					r.Baseline = &first
+				if r.Seen == "" {
+					r.See(first)
 				}
 				return nil
 			})
@@ -53,7 +54,8 @@ func (m *model) previewFile(path string, line int) error {
 		}
 	}
 	m.path, m.view, m.query, m.docMod, m.asked = path, viewRead, "", docMod, false
-	m.items, m.units, m.folds, m.cur, m.top, m.from = nil, nil, nil, 0, 0, 0
+	m.items, m.units, m.folds, m.compared = nil, nil, nil, comparison{}
+	m.cur, m.top, m.from = 0, 0, 0
 	m.lint = nil
 	if line == 0 && len(rev.Read) == 0 && m.previewLargeDocument(string(src), rev) {
 		return nil
@@ -96,7 +98,7 @@ func (m *model) previewLargeDocument(src string, rev *review.Review) bool {
 	}
 	m.src, m.doc, m.rev = src[:cut], mdparse.ParseFile(rev.Path, src[:cut]), &review.Review{Path: rev.Path}
 	m.pictures = nil
-	m.hash, m.hunks, m.sections = "", nil, sections(m.doc)
+	m.hash, m.hunks, m.compared, m.sections = "", nil, comparison{}, sections(m.doc)
 	m.partial = true
 	path := m.path
 	m.readProgress()
@@ -156,11 +158,11 @@ func (m *model) take(src string, rev *review.Review) error {
 		}
 	}
 	m.src, m.hash, m.doc = src, review.Hash(src), doc
+	m.holdsSpareMemory = true
 	m.loadPictures()
 	path := m.path
 	m.jobs = append(m.jobs, func() after {
 		lint := review.Lint(path, doc)
-		releaseSpareMemory()
 		return func(m *model) cmd {
 			if m.doc == doc && !slices.Equal(m.lint, lint) {
 				m.lint = lint
@@ -177,14 +179,30 @@ func (m *model) take(src string, rev *review.Review) error {
 func (m *model) adopt(rev *review.Review) {
 	m.rev = rev
 	m.readProgress()
-	m.hunks = nil
-	if rev.Baseline != nil && *rev.Baseline != m.src {
-		m.hunks = review.Hunks(mdparse.Lines(*rev.Baseline), m.doc.Lines)
-	}
+	m.compareWithSeen()
 	if m.view == viewDiff && len(m.hunks) == 0 {
 		m.view = viewRead
 	}
 	m.layout()
+}
+
+type comparison struct{ seen, now string }
+
+func (m *model) compareWithSeen() {
+	wanted := comparison{m.rev.Seen, m.hash}
+	if wanted == m.compared {
+		return
+	}
+	m.hunks, m.compared = nil, wanted
+	if wanted.seen == "" || wanted.seen == wanted.now {
+		return
+	}
+	before, err := m.rev.SeenText()
+	if err != nil {
+		m.fail(err)
+		return
+	}
+	m.hunks = review.Hunks(mdparse.Lines(before), m.doc.Lines)
 }
 
 func (m *model) change(fn func(*review.Review) error) bool {

@@ -99,8 +99,9 @@ func info(path string, r *Review) (DocInfo, bool) {
 	if r != nil {
 		d.Open, d.Unsent = len(r.Open()), len(r.Unsent())
 		src, _ := os.ReadFile(path)
-		d.Approved = r.Approved == Hash(string(src))
-		d.Changed = r.Baseline != nil && *r.Baseline != string(src)
+		current := Hash(string(src))
+		d.Approved = r.Approved == current
+		d.Changed = r.Seen != "" && r.Seen != current
 	}
 	return d, true
 }

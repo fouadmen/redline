@@ -62,6 +62,7 @@ type model struct {
 	doc                       *mdparse.Doc
 	rev                       *review.Review
 	hunks                     []review.Hunk
+	compared                  comparison
 	lint                      []review.Finding
 	sections                  []section
 	readSections, unreadWords int
@@ -109,18 +110,19 @@ type model struct {
 	help    bool
 	helpTop int
 
-	msg     string
-	msgErr  bool
-	back    []place
-	ahead   []place
-	blurred bool
-	unseen  bool
-	status  string
-	quit    bool
-	program *program
-	jobs    []cmd
-	partial bool
-	parsed  *mdparse.Doc
+	msg              string
+	msgErr           bool
+	back             []place
+	ahead            []place
+	blurred          bool
+	unseen           bool
+	status           string
+	quit             bool
+	holdsSpareMemory bool
+	program          *program
+	jobs             []cmd
+	partial          bool
+	parsed           *mdparse.Doc
 
 	tree            *tree
 	pendingBaseline cmd
@@ -224,8 +226,10 @@ func (m *model) readStdin(in io.Reader) error {
 
 func (m *model) loop(t *terminal) error {
 	done := make(chan after, 8)
+	running := 0
 	start := func(c cmd) {
 		if c != nil {
+			running++
 			go func() { done <- c() }()
 		}
 	}
@@ -273,8 +277,13 @@ func (m *model) loop(t *terminal) error {
 				m.glide()
 			}
 		case f := <-done:
+			running--
 			if f != nil {
 				start(f(m))
+			}
+			if running == 0 && len(m.jobs) == 0 && m.holdsSpareMemory {
+				m.holdsSpareMemory = false
+				go releaseSpareMemory()
 			}
 		case <-poll:
 			if m.tree != nil && m.tree.shown && !m.blurred {

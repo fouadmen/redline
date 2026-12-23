@@ -14,7 +14,7 @@ func (m *model) markChangesSeen() {
 		return
 	}
 	src := m.src
-	if m.change(func(r *review.Review) error { r.Baseline = &src; return nil }) {
+	if m.change(func(r *review.Review) error { r.See(src); return nil }) {
 		m.say("Changes marked as seen.")
 	}
 }
@@ -150,7 +150,8 @@ func (m *model) decide(approve bool) {
 			return nil
 		}
 		if approve {
-			r.Approved, r.Baseline = hash, &src
+			r.Approved = hash
+			r.See(src)
 		} else {
 			r.Rejected = hash
 		}

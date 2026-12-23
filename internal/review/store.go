@@ -55,13 +55,16 @@ type Review struct {
 	Path      string      `json:"path"`
 	Next      int         `json:"next"`
 	Comments  []*Comment  `json:"comments"`
-	Baseline  *string     `json:"baseline,omitempty"`
+	Seen      string      `json:"seen,omitempty"`
 	Approved  string      `json:"approved,omitempty"`
 	Rejected  string      `json:"rejected,omitempty"`
 	Read      []string    `json:"read,omitempty"`
 	Submitted *Submission `json:"submitted,omitempty"`
 
 	Mod time.Time `json:"-"`
+
+	OldSnapshot     *string `json:"baseline,omitempty"`
+	unsavedSnapshot *string
 }
 
 func Hash(s string) string {
@@ -107,6 +110,7 @@ func read(file string) (*Review, error) {
 	if err := json.Unmarshal(b, r); err != nil {
 		return nil, fmt.Errorf("%s: %w", file, err)
 	}
+	r.adoptOldSnapshot()
 	return r, nil
 }
 
@@ -138,8 +142,15 @@ func Update(doc string, fn func(*Review) error) (*Review, error) {
 	if err != nil {
 		return nil, err
 	}
+	seenBefore := r.Seen
 	if err := fn(r); err != nil {
 		return nil, err
+	}
+	if r.unsavedSnapshot != nil {
+		if err := writeSnapshot(snapshotFile(doc, r.Seen), *r.unsavedSnapshot); err != nil {
+			return nil, err
+		}
+		r.unsavedSnapshot = nil
 	}
 	b, err := json.MarshalIndent(r, "", " ")
 	if err != nil {
@@ -149,9 +160,14 @@ func Update(doc string, fn func(*Review) error) (*Review, error) {
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return nil, err
 	}
-	err = os.Rename(tmp, file)
+	if err := os.Rename(tmp, file); err != nil {
+		return nil, err
+	}
 	r.Mod = ModTime(file)
-	return r, err
+	if seenBefore != "" && seenBefore != r.Seen {
+		_ = os.Remove(snapshotFile(doc, seenBefore))
+	}
+	return r, nil
 }
 
 func ModTime(file string) time.Time {
@@ -272,7 +288,7 @@ func Submit(doc, text string) error {
 func Delivered(doc, text string, cs []*Comment) (*Review, error) {
 	return Update(doc, func(r *Review) error {
 		r.MarkSent(cs)
-		r.Baseline = &text
+		r.See(text)
 		return nil
 	})
 }
