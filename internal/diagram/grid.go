@@ -27,11 +27,12 @@ type sides uint8
 const anySide = sides(north | east | south | west)
 
 type router struct {
-	walls, groups []rect
-	xs, ys        []int
-	cost, prev    []int32
-	used          map[point]bool
-	heap          []uint64
+	groups     []rect
+	blocked    []bool
+	xs, ys     []int
+	cost, prev []int32
+	used       map[point]bool
+	heap       []uint64
 }
 
 func lines(rects []rect, size int, ends func(rect) (int, int)) []int {
@@ -47,7 +48,7 @@ func lines(rects []rect, size int, ends func(rect) (int, int)) []int {
 
 func newRouter(w, h int, walls, groups []rect) *router {
 	all := append(slices.Clone(walls), groups...)
-	r := &router{walls: walls, groups: groups, used: map[point]bool{}}
+	r := &router{groups: groups, used: map[point]bool{}}
 	r.xs = lines(all, w, func(b rect) (int, int) { return b.x0, b.x1 })
 	r.ys = lines(all, h, func(b rect) (int, int) { return b.y0, b.y1 })
 	if len(r.xs)*len(r.ys) > maxLattice {
@@ -55,6 +56,16 @@ func newRouter(w, h int, walls, groups []rect) *router {
 	}
 	r.cost = make([]int32, len(r.xs)*len(r.ys)*4)
 	r.prev = make([]int32, len(r.cost))
+	r.blocked = make([]bool, len(r.xs)*len(r.ys))
+	for _, wall := range walls {
+		left, _ := slices.BinarySearch(r.xs, wall.x0)
+		top, _ := slices.BinarySearch(r.ys, wall.y0)
+		for j := top; j < len(r.ys) && r.ys[j] <= wall.y1; j++ {
+			for i := left; i < len(r.xs) && r.xs[i] <= wall.x1; i++ {
+				r.blocked[j*len(r.xs)+i] = true
+			}
+		}
+	}
 	return r
 }
 
@@ -107,13 +118,9 @@ func doorstep(box rect, heading int) point {
 	return point{box.x0 - 1, (box.y0 + box.y1) / 2}
 }
 
-func (r *router) penalty(p point, from, to rect) (cost int32, blocked bool) {
-	for _, wall := range r.walls {
-		if wall.holds(p.x, p.y) {
-			return 0, true
-		}
-	}
-	if from.holds(p.x, p.y) || to.holds(p.x, p.y) {
+func (r *router) penalty(i, j int, from, to rect) (cost int32, blocked bool) {
+	p := point{r.xs[i], r.ys[j]}
+	if r.blocked[j*len(r.xs)+i] || from.holds(p.x, p.y) || to.holds(p.x, p.y) {
 		return 0, true
 	}
 	for _, g := range r.groups {
@@ -147,7 +154,7 @@ func (r *router) route(from, to rect, fromSides, toSides sides) []point {
 		}
 		p = doorstep(from, heading)
 		if i, j, ok := r.locate(p); ok && fromSides&headings[heading].side != 0 {
-			if extra, blocked := r.penalty(p, from, to); !blocked {
+			if extra, blocked := r.penalty(i, j, from, to); !blocked {
 				r.cost[state(i, j, heading)] = extra
 				r.push(extra, state(i, j, heading))
 			}
@@ -178,7 +185,7 @@ func (r *router) route(from, to rect, fromSides, toSides sides) []point {
 				continue
 			}
 			p := point{r.xs[ni], r.ys[nj]}
-			extra, blocked := r.penalty(p, from, to)
+			extra, blocked := r.penalty(ni, nj, from, to)
 			if blocked {
 				continue
 			}
