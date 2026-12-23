@@ -31,13 +31,14 @@ func indentedLines(src string) []string {
 		_, spoken := screenReaderText(t)
 		switch {
 		case open:
-			out[len(out)-1] += "<br>" + t
+			out[len(out)-1] = joinWrapped(out[len(out)-1], t)
 		case t == "" || strings.HasPrefix(t, "%%") || spoken:
 			continue
 		default:
 			out = append(out, line)
 		}
-		open = strings.Count(out[len(out)-1], `"`)%2 == 1 && len(out[len(out)-1]) < 4000
+		last := out[len(out)-1]
+		open = (strings.Count(last, `"`)%2 == 1 || dataContinues(last)) && len(last) < 4000
 	}
 	return out
 }
