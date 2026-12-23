@@ -39,6 +39,8 @@ func Mermaid(src string, maxW int) (c *Canvas, err error) {
 		return drawPie(lines, maxW)
 	case "mindmap":
 		return drawMindmap(src)
+	case "gantt":
+		return drawGantt(src, maxW)
 	default:
 		return nil, fmt.Errorf("%s diagrams are not drawn yet", kind)
 	}
