@@ -235,3 +235,15 @@ func parseRequirements(lines []string) (*graph, error) {
 	applyColors(p.g, p.classes, p.styles)
 	return p.g, nil
 }
+
+func drawRequirements(lines []string, maxW int) (*Canvas, error) {
+	g, err := parseRequirements(lines)
+	if err != nil {
+		return nil, err
+	}
+	c := g.draw(maxW)
+	if c == nil {
+		return nil, errors.New("this diagram is empty")
+	}
+	return c, nil
+}

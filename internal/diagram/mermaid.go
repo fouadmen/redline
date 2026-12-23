@@ -42,7 +42,9 @@ func Mermaid(src string, maxW int) (c *Canvas, err error) {
 	case "classDiagram", "classDiagram-v2":
 		g, err = parseClass(lines[1:])
 	case "requirementDiagram":
-		g, err = parseRequirements(lines[1:])
+		return drawRequirements(lines[1:], maxW)
+	case "C4Context", "C4Container", "C4Component", "C4Dynamic", "C4Deployment":
+		return drawC4(kind, lines[1:], maxW)
 	case "sequenceDiagram":
 		return drawSequence(lines[1:], maxW)
 	case "block", "block-beta":

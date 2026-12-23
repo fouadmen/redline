@@ -39,6 +39,7 @@ type node struct {
 	fg, bg      uint32
 	borderColor uint32
 	prose       []row
+	glyphs      string
 	hue         int8
 	content     nodeContent
 
@@ -87,6 +88,7 @@ type graph struct {
 	edges           []*edge
 	clusters        []*cluster
 	edgesNameGroups bool
+	bulky           bool
 }
 
 func newGraph() *graph { return &graph{dir: "TB", byID: map[string]*node{}} }
@@ -207,7 +209,7 @@ func (g *graph) parts() []*graph {
 	part := func(n *node) *graph {
 		r := find(of[n])
 		if byRoot[r] == nil {
-			byRoot[r] = &graph{dir: g.dir}
+			byRoot[r] = &graph{dir: g.dir, bulky: g.bulky}
 			out = append(out, byRoot[r])
 		}
 		return byRoot[r]
@@ -276,6 +278,10 @@ func (g *graph) fit(maxW int) *Canvas {
 	for _, most := range []int{maxW, maxW * 3 / 4, maxW / 2} {
 		tries = append(tries, try{dir: "TB", wrap: 22, gap: 2, most: most})
 	}
+	if g.bulky {
+		tries = []try{{dir: g.dir, wrap: 30, gap: 3}, {dir: "TB", wrap: 22, gap: 2, most: maxW},
+			{dir: "TB", wrap: 22, gap: 2, most: maxW / 2}, {dir: "TB", wrap: 16, gap: 1, most: maxW / 3}, {dir: "LR", wrap: 16, gap: 2}}
+	}
 	var best *Canvas
 	for i, t := range tries {
 		if len(g.nodes) > 60 && i > 0 && t.most != maxW {
@@ -289,7 +295,7 @@ func (g *graph) fit(maxW int) *Canvas {
 			}
 		}
 		if c.W <= maxW {
-			if i < 4 && c.H > 60 && c.H > c.W {
+			if i < 4 && !g.bulky && c.H > 60 && c.H > c.W {
 				for _, t2 := range tries[4:8] {
 					if c2 := g.lay(t2); c2.W <= maxW && c2.H*3 < c.H*2 {
 						return c2

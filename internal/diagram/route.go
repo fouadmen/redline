@@ -613,6 +613,7 @@ func (c *Canvas) node(n *node, x0, y0, x1, y1 int) {
 	if glyphs == "" {
 		glyphs = "┌┐└┘─│"
 	}
+	glyphs = cmp.Or(n.glyphs, glyphs)
 	c.tint(x0, y0, x1, y1, n.hue, n.bg)
 	c.box(x0, y0, x1, y1, glyphs, Border, n.hue)
 	c.addJunctions(x0, y0, x1, y1, Border, n.hue)
@@ -657,7 +658,7 @@ func (c *Canvas) table(n *node, x0, y0, x1 int) {
 	for k, title := range titles {
 		title = cut(title, x1-x0-1)
 		role := Strong
-		if k+1 < len(titles) {
+		if strings.HasPrefix(title, "«") && len(titles) > 1 {
 			role = Muted
 		}
 		c.text(x0+(x1-x0+1-width(title))/2, y0+1+k, title, role, n.hue)
