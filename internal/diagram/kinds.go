@@ -1,22 +1,76 @@
 package diagram
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 )
 
-var (
-	reStateEdge  = regexp.MustCompile(`^(\[\*\]|[^\s:]+)\s*-->\s*(\[\*\]|[^\s:]+)\s*(?::\s*(.*))?$`)
-	reStateAlias = regexp.MustCompile(`^state\s+"([^"]*)"\s+as\s+(\S+)\s*(\{)?$`)
-	reStateOpen  = regexp.MustCompile(`^state\s+(\S+)\s*\{$`)
-	reStateKind  = regexp.MustCompile(`^state\s+(\S+)\s+<<(\w+)>>$`)
-	reStateText  = regexp.MustCompile(`^([^\s:]+)\s*:\s*(.*)$`)
-	reNote       = regexp.MustCompile(`(?i)^note\s+(?:left of|right of|over|for)\s+([^:]+?)\s*(?::\s*(.*))?$`)
+const (
+	stateEnd   = `(\[\*\](?::::[\w-]+)?|[^\s:]+(?::::[\w-]+)?)`
+	stateEdge  = `^` + stateEnd + `\s*-->\s*` + stateEnd + `\s*(?::\s*(.*))?$`
+	stateAlias = `^state\s+"([^"]*)"\s+as\s+([^\s{]+)\s*(\{)?\s*(\})?$`
+	stateOpen  = `^state\s+([^\s{"]+)\s*\{\s*(\})?$`
+	stateKind  = `^state\s+(\S+)\s*(?:<<(\w+)>>|\[\[(\w+)\]\])$`
+	stateText  = `^([^\s:]+(?::::[\w-]+)?)\s*:\s*(.*)$`
 )
+
+var reNote = regexp.MustCompile(`(?i)^note\s+(?:left of|right of|over|for)\s+([^:]+?)\s*(?::\s*(.*))?$`)
+
+func floatingNote(l string) (string, bool) {
+	rest, ok := strings.CutPrefix(l, `note "`)
+	text, tail, closed := strings.Cut(rest, `"`)
+	return text, ok && closed && strings.HasPrefix(strings.TrimSpace(tail), "as ")
+}
+
+func bareStateName(l string) (string, bool) {
+	if rest, ok := strings.CutPrefix(l, "state "); ok {
+		l = strings.TrimSpace(rest)
+		if len(l) > 1 && l[0] == '"' && l[len(l)-1] == '"' {
+			return l[1 : len(l)-1], true
+		}
+	}
+	name, class, _ := strings.Cut(l, ":::")
+	return l, name != "" && !strings.ContainsAny(name, " \t:{}\"") && !strings.ContainsAny(class, " \t:{}\"")
+}
+
+func withoutStateComment(l string) string {
+	if strings.HasPrefix(l, "#") {
+		return ""
+	}
+	quoted, described := false, false
+	for i := 0; i < len(l); i++ {
+		switch {
+		case l[i] == '"':
+			quoted = !quoted
+		case quoted:
+		case l[i] == ':':
+			described = true
+		case !described && strings.HasPrefix(l[i:], "%%"):
+			return strings.TrimSpace(l[:i])
+		}
+	}
+	return l
+}
+
+func titleCompositesByDescription(g *graph) {
+	for _, c := range g.clusters {
+		n := g.byID[c.id]
+		if n == nil {
+			continue
+		}
+		if n.label != n.id {
+			c.title, n.label = strings.ReplaceAll(n.label, "\n", " "), n.id
+		}
+		n.shape = square
+	}
+}
 
 func parseState(lines []string) (*graph, error) {
 	g := newGraph()
+	classes, styles := map[string][2]uint32{}, map[string][2]uint32{}
 	var stack []*cluster
 	top := func() *cluster {
 		if len(stack) == 0 {
@@ -25,6 +79,7 @@ func parseState(lines []string) (*graph, error) {
 		return stack[len(stack)-1]
 	}
 	get := func(id string, first bool) *node {
+		id, class, _ := strings.Cut(id, ":::")
 		sh := round
 		if id == "[*]" {
 			where := ""
@@ -35,7 +90,6 @@ func parseState(lines []string) (*graph, error) {
 				sh, id = start, "start in "+where
 			}
 		}
-		id, class, _ := strings.Cut(id, ":::")
 		fresh := g.byID[id] == nil
 		n := g.node(id)
 		if fresh {
@@ -49,51 +103,146 @@ func parseState(lines []string) (*graph, error) {
 		}
 		return n
 	}
-	open := func(id, title string) {
-		c := &cluster{id: id, title: title, parent: top()}
+	add := func(c *cluster) {
 		if c.parent != nil {
 			c.parent.kids = append(c.parent.kids, c)
 		}
 		g.clusters = append(g.clusters, c)
 		stack = append(stack, c)
 	}
+	open := func(id, title string) { add(&cluster{id: id, title: title, parent: top()}) }
+	regions := map[*cluster]int{}
+	region := map[*cluster]bool{}
+	openRegion := func(c *cluster) *cluster {
+		regions[c]++
+		r := &cluster{id: fmt.Sprintf("%s\x00%d", c.id, regions[c]), parent: c, dashed: true}
+		add(r)
+		region[r] = true
+		return r
+	}
+	moveContentsToFirstRegion := func(c *cluster) {
+		nodes, kids := c.nodes, c.kids
+		c.nodes, c.kids = nil, nil
+		r := openRegion(c)
+		r.nodes, r.kids = nodes, kids
+		for _, n := range nodes {
+			n.cl = r
+		}
+		for _, k := range kids {
+			k.parent = r
+		}
+		stack = stack[:len(stack)-1]
+	}
+	nextRegion := func() error {
+		c := top()
+		if c == nil {
+			return errors.New("`--` only works inside a state")
+		}
+		if region[c] {
+			stack = stack[:len(stack)-1]
+			c = top()
+		}
+		c.concurrent = true
+		if regions[c] == 0 {
+			moveContentsToFirstRegion(c)
+		}
+		openRegion(c)
+		return nil
+	}
+	closeState := func() {
+		if c := top(); c != nil && region[c] {
+			stack = stack[:len(stack)-1]
+		}
+		if len(stack) > 0 {
+			stack = stack[:len(stack)-1]
+		}
+	}
 	notes := 0
-	addNote := func(at, text string) {
+	noteNode := func(text string, c *cluster) *node {
 		notes++
 		n := g.node(fmt.Sprintf("note %d", notes))
-		n.label, n.shape, n.cl = label(text), note, g.node(at).cl
-		g.edges = append(g.edges, &edge{from: g.node(at), to: n, kind: dotted, length: 1})
+		n.label, n.shape, n.cl = label(text), note, c
+		if c != nil {
+			c.nodes = append(c.nodes, n)
+		}
+		return n
 	}
 	for i := 0; i < len(lines); i++ {
-		l := strings.TrimSuffix(lines[i], ";")
+		l := strings.TrimSpace(strings.TrimSuffix(withoutStateComment(lines[i]), ";"))
+		word, rest, _ := strings.Cut(l, " ")
+		rest = strings.TrimSpace(rest)
+		floating, isFloating := floatingNote(l)
+		name, isName := bareStateName(l)
 		switch {
+		case l == "":
 		case l == "}":
-			if len(stack) > 0 {
-				stack = stack[:len(stack)-1]
-			}
+			closeState()
 		case l == "--":
-		case strings.HasPrefix(l, "direction "):
-			if len(stack) == 0 {
-				g.dir = direction(l[10:])
+			if err := nextRegion(); err != nil {
+				return nil, err
 			}
-		case strings.HasPrefix(l, "classDef "), strings.HasPrefix(l, "class "), strings.HasPrefix(l, "style "), strings.HasPrefix(l, "hide "), strings.HasPrefix(l, "scale "):
-		case reStateAlias.MatchString(l):
-			m := reStateAlias.FindStringSubmatch(l)
-			if m[3] != "" {
-				open(m[2], label(m[1]))
+		case word == "direction":
+			d := strings.ToUpper(rest)
+			if !slices.Contains([]string{"TB", "TD", "BT", "LR", "RL"}, d) {
+				return nil, fmt.Errorf("can't read %q", l)
+			}
+			if c := top(); c != nil {
+				c.ownDir = direction(d)
 			} else {
+				g.dir = direction(d)
+			}
+		case word == "classDef":
+			names, style, _ := strings.Cut(rest, " ")
+			for _, name := range strings.Split(names, ",") {
+				classes[name] = colors(style)
+			}
+		case word == "class":
+			cut := strings.LastIndexByte(rest, ' ')
+			if cut < 0 {
+				return nil, fmt.Errorf("can't read %q", l)
+			}
+			for _, id := range strings.Split(rest[:cut], ",") {
+				if n := g.byID[strings.TrimSpace(id)]; n != nil {
+					n.classes = append(n.classes, rest[cut+1:])
+				}
+			}
+		case word == "style":
+			ids, style, _ := strings.Cut(rest, " ")
+			for _, id := range strings.Split(ids, ",") {
+				styles[id] = colors(style)
+			}
+		case word == "hide", word == "scale", word == "click":
+		case word == "state" && compiledOnFirstUse(stateAlias).MatchString(l):
+			m := compiledOnFirstUse(stateAlias).FindStringSubmatch(l)
+			switch {
+			case m[3] == "":
+				get(m[2], false).label = label(m[1])
+			case m[4] == "":
+				open(m[2], label(m[1]))
+			default:
 				get(m[2], false).label = label(m[1])
 			}
-		case reStateOpen.MatchString(l):
-			id := reStateOpen.FindStringSubmatch(l)[1]
-			open(id, id)
-		case reStateKind.MatchString(l):
-			m := reStateKind.FindStringSubmatch(l)
-			n := get(m[1], false)
-			n.shape, n.label = diamond, " "
-			if m[2] == "fork" || m[2] == "join" {
-				n.shape, n.label = square, strings.Repeat("━", 9)
+		case word == "state" && compiledOnFirstUse(stateOpen).MatchString(l):
+			m := compiledOnFirstUse(stateOpen).FindStringSubmatch(l)
+			if m[2] == "" {
+				open(m[1], m[1])
+			} else {
+				get(m[1], false)
 			}
+		case word == "state" && compiledOnFirstUse(stateKind).MatchString(l):
+			m := compiledOnFirstUse(stateKind).FindStringSubmatch(l)
+			kind := strings.ToLower(m[2] + m[3])
+			n := get(m[1], false)
+			switch kind {
+			case "fork", "join":
+				n.shape, n.label = square, forkLine
+			case "choice":
+				n.shape, n.label = diamond, " "
+			default:
+				return nil, fmt.Errorf("can't read %q", l)
+			}
+		case isFloating:
+			noteNode(floating, top())
 		case reNote.MatchString(l):
 			m := reNote.FindStringSubmatch(l)
 			text := m[2]
@@ -102,33 +251,33 @@ func parseState(lines []string) (*graph, error) {
 				for i++; i < len(lines) && !strings.EqualFold(lines[i], "end note"); i++ {
 					body = append(body, lines[i])
 				}
+				if i == len(lines) {
+					return nil, errors.New("a note has no `end note`")
+				}
 				text = strings.Join(body, "\n")
 			}
-			get(m[1], false)
-			addNote(m[1], text)
-		case reStateEdge.MatchString(l):
-			m := reStateEdge.FindStringSubmatch(l)
+			at := get(m[1], false)
+			g.edges = append(g.edges, &edge{from: at, to: noteNode(text, at.cl), kind: dotted, length: 1})
+		case strings.Contains(l, "-->") && compiledOnFirstUse(stateEdge).MatchString(l):
+			m := compiledOnFirstUse(stateEdge).FindStringSubmatch(l)
 			a, b := get(m[1], true), get(m[2], false)
 			g.edges = append(g.edges, &edge{from: a, to: b, label: label(m[3]), head: "arrow", length: 1})
-		case strings.HasPrefix(l, "state "):
-			get(strings.Trim(strings.TrimSpace(l[6:]), `"`), false)
-		case reStateText.MatchString(l):
-			m := reStateText.FindStringSubmatch(l)
+		case compiledOnFirstUse(stateText).MatchString(l):
+			m := compiledOnFirstUse(stateText).FindStringSubmatch(l)
 			n := get(m[1], false)
 			if n.label == n.id {
 				n.label = label(m[2])
 			} else {
 				n.label += "\n" + label(m[2])
 			}
+		case isName:
+			get(name, false)
 		default:
-			get(l, false)
+			return nil, fmt.Errorf("can't read %q", l)
 		}
 	}
-	for _, c := range g.clusters {
-		if n := g.byID[c.id]; n != nil {
-			n.shape = square
-		}
-	}
+	applyColors(g, classes, styles)
+	titleCompositesByDescription(g)
 	g.edgesNameGroups = true
 	return g, nil
 }
