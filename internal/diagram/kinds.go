@@ -282,71 +282,8 @@ func parseState(lines []string) (*graph, error) {
 	return g, nil
 }
 
-var (
-	reEREdge = regexp.MustCompile(`^("[^"]+"|[^\s"{]+)\s+(\|o|\|\||\}o|\}\|)(--|\.\.)(o\||\|\||o\{|\|\{)\s+("[^"]+"|[^\s":]+)\s*(?::\s*(.*))?$`)
-	reEROpen = regexp.MustCompile(`^("[^"]+"|[^\s"{\[]+)\s*(?:\[\s*("[^"]*"|[^\]]*)\s*\])?\s*(\{)?\s*(\})?$`)
-	reERRow  = regexp.MustCompile(`^(\S+)\s+(\S+)(?:\s+((?:PK|FK|UK)(?:\s*,\s*(?:PK|FK|UK))*))?\s*("[^"]*")?$`)
-)
-
-func parseER(lines []string) (*graph, error) {
-	g := newGraph()
-	entity := func(id string) *node {
-		n := g.node(strings.Trim(id, `"`))
-		n.shape = table
-		return n
-	}
-	many := map[string]string{"|o": "0..1", "||": "1", "}o": "0..n", "}|": "1..n", "o|": "0..1", "o{": "0..n", "|{": "1..n"}
-	var cur *node
-	for _, l := range lines {
-		if cur != nil {
-			if l == "}" {
-				cur = nil
-				continue
-			}
-			m := reERRow.FindStringSubmatch(l)
-			if m == nil {
-				cur.rows = append(cur.rows, row{text: l})
-				continue
-			}
-			tail := strings.ReplaceAll(m[3], " ", "")
-			if note := label(m[4]); note != "" {
-				tail = strings.TrimSpace(tail + " " + note)
-			}
-			cur.rows = append(cur.rows, row{lead: m[1], text: m[2], tail: tail})
-			continue
-		}
-		if m := reEREdge.FindStringSubmatch(l); m != nil {
-			e := &edge{from: entity(m[1]), to: entity(m[5]), length: 1}
-			if m[3] == ".." {
-				e.kind = dotted
-			}
-			e.label = many[m[2]] + "\n" + label(m[6]) + "\n" + many[m[4]]
-			if label(m[6]) == "" {
-				e.label = many[m[2]] + "\n" + many[m[4]]
-			}
-			g.edges = append(g.edges, e)
-			continue
-		}
-		if strings.HasPrefix(l, "direction ") {
-			g.dir = direction(l[10:])
-			continue
-		}
-		if strings.HasPrefix(l, "style ") || strings.HasPrefix(l, "classDef ") || strings.HasPrefix(l, "class ") {
-			continue
-		}
-		m := reEROpen.FindStringSubmatch(l)
-		if m == nil {
-			return nil, fmt.Errorf("can't read %q", l)
-		}
-		n := entity(m[1])
-		if m[2] != "" {
-			n.label = label(m[2])
-		}
-		if m[3] != "" && m[4] == "" {
-			cur = n
-		}
-	}
-	return g, nil
+func generics(s string) string {
+	return reGeneric.ReplaceAllString(s, "<$1>")
 }
 
 var (
