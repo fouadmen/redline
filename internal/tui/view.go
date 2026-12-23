@@ -183,12 +183,9 @@ func (m *model) paintBody(h int) {
 		edge := min(x, m.col)
 		y0 := headRows + it.off - top
 		from, to := max(y0, headRows), min(y0+it.height(), headRows+h)
-		if rows := it.imageRows; rows > 0 && !m.help && m.pick == nil && m.glance == nil && m.treeEdge() <= x {
-			if bottom := min(to, y0+int(rows)); bottom > from {
-				p := m.pictures[it.block]
-				skip := (from - y0) * p.height / int(rows)
-				height := max(1, (bottom-y0)*p.height/int(rows)-skip)
-				s.pictures = append(s.pictures, placement{p, x + (m.room-int(it.imageCols))/2, from, int(it.imageCols), bottom - from, skip, height})
+		if rows := int(it.imageRows); rows > 0 && !m.isCovered() && m.treeEdge() <= x {
+			if bottom := min(to, y0+rows); bottom > from {
+				m.paintPicture(m.pictures[it.block], x+(m.room-int(it.imageCols))/2, y0, from, bottom)
 			}
 		}
 		end := max(it.w, m.room)
@@ -232,6 +229,8 @@ func (m *model) paintBody(h int) {
 		}
 	}
 }
+
+func (m *model) isCovered() bool { return m.help || m.pick != nil || m.glance != nil }
 
 func (m *model) paintBars(it *item, top, h int) {
 	from, to := max(it.off-int(it.gap), top), min(it.off, top+h)

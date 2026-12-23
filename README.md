@@ -86,11 +86,13 @@ Files of any size open at once. Redline draws only the lines on screen and keeps
 
 Redline renders tables, ASCII drawings, and Mermaid flowcharts, sequence diagrams, state diagrams, class diagrams, entity diagrams, pie charts, and mind maps. Other Mermaid diagrams appear as source. Open a drawing with `Enter`, pan with `h j k l`, and rotate with `r`.
 
-## Images in Rex
+## Images
 
-Put an image in its own paragraph, for example `![Checkout](diagrams/checkout.svg)`. Use a relative path inside the Markdown file’s folder or a subfolder.
+Put an image in its own paragraph or list item, for example `![Checkout](diagrams/checkout.svg)` or `<img src="checkout.png" width="400">`. Use a relative path inside the Markdown file’s folder or a subfolder.
 
-Reading view shows PNG, JPEG and the first frame of GIF files. SVG needs `rsvg-convert` on your `PATH` (on macOS, run `brew install librsvg`). Redline shows alt text for inline, remote, missing or oversized images. It never downloads images. Source and diff views stay text-only.
+Rex, Kitty and Ghostty show the picture itself. Other terminals show it as a color mosaic. Press `Enter` to open it in your image viewer. SVG needs `rsvg-convert` on your `PATH` (on macOS, run `brew install librsvg`).
+
+Redline reads a picture only when it reaches the screen. It shows alt text for remote, missing or oversized images, and never downloads images. Source and diff views stay text-only.
 
 ## Rex integration
 

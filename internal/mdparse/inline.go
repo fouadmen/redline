@@ -38,6 +38,7 @@ type Span struct {
 	URL   string
 	Title string
 	Src   string
+	Width int
 }
 
 type Link struct {

@@ -1,15 +1,7 @@
 package tui
 
 import (
-	"bytes"
-	ctxpkg "context"
-	"encoding/base64"
 	"fmt"
-	"image"
-	_ "image/gif"
-	_ "image/jpeg"
-	"image/png"
-	"io"
 	"math"
 	"os"
 	"os/exec"
@@ -23,11 +15,40 @@ import (
 	"redline/internal/review"
 )
 
-const askGraphics = "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\"
+const (
+	askGraphics           = "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\"
+	waitForGraphicsAnswer = 300 * time.Millisecond
+	mostSpareImagesReady  = 4
+	largestEnlargement    = 2
+)
+
+type pictureMode uint8
+
+const (
+	noPictures pictureMode = iota
+	picturesAsMosaic
+	picturesByTerminal
+)
+
+type pictureState uint8
+
+const (
+	unread pictureState = iota
+	reading
+	ready
+	unreadable
+)
 
 type picture struct {
-	id, width, height int
-	upload            string
+	id            int
+	path          string
+	width, height int
+	wantedWidth   int
+	cols, rows    int
+	state         pictureState
+	pixels        pictureData
+	mosaic        []line
+	mosaicTheme   *theme
 }
 
 type placement struct {
@@ -35,66 +56,59 @@ type placement struct {
 	x, y, cols, rows, skip, height int
 }
 
+func terminalMayDrawImages() bool {
+	program, term := os.Getenv("TERM_PROGRAM"), os.Getenv("TERM")
+	return program == "rex" || program == "ghostty" || term == "xterm-kitty" || term == "xterm-ghostty"
+}
+
+func (m *model) startPictures(t *terminal) {
+	m.measureCells(t)
+	if !terminalMayDrawImages() {
+		m.usePictures(picturesAsMosaic)
+		return
+	}
+	m.writeControl(askGraphics)
+	m.jobs = append(m.jobs, func() after {
+		time.Sleep(waitForGraphicsAnswer)
+		return func(m *model) cmd {
+			if m.pictureMode == noPictures {
+				m.usePictures(picturesAsMosaic)
+			}
+			return nil
+		}
+	})
+}
+
+func (m *model) usePictures(mode pictureMode) {
+	m.pictureMode = mode
+	m.loadPictures()
+}
+
 func (m *model) measureCells(t *terminal) {
 	size, err := unix.IoctlGetWinsize(int(t.out.Fd()), unix.TIOCGWINSZ)
-	ratio := 0.0
+	cellWidth, ratio := 0.0, 0.0
 	if err == nil && size.Xpixel > 0 && size.Ypixel > 0 && size.Col > 0 && size.Row > 0 {
-		ratio = float64(size.Xpixel) * float64(size.Row) / (float64(size.Ypixel) * float64(size.Col))
+		cellWidth = float64(size.Xpixel) / float64(size.Col)
+		ratio = cellWidth / (float64(size.Ypixel) / float64(size.Row))
 	}
-	if ratio != m.cellRatio {
-		m.cellRatio = ratio
+	if ratio != m.cellRatio || cellWidth != m.cellWidth {
+		m.cellRatio, m.cellWidth = ratio, cellWidth
 		m.reflowSelection()
 	}
 }
 
 func (m *model) loadPictures() {
-	if m.cancelPictures != nil {
-		m.cancelPictures()
-		m.cancelPictures = nil
-	}
-	m.pictures = nil
-	if !m.graphics || m.path == "" || !strings.Contains(m.src, "![") {
+	m.pictures, m.readyPictures = nil, nil
+	mayHaveImages := strings.Contains(m.src, "![") || strings.Contains(m.src, "<img")
+	if m.pictureMode == noPictures || m.path == "" || !mayHaveImages {
 		return
 	}
-	ctx, cancel := ctxpkg.WithCancel(ctxpkg.Background())
-	m.cancelPictures = cancel
-	doc, dir := m.doc, filepath.Dir(m.path)
+	doc, folder := m.doc, filepath.Dir(m.path)
 	m.jobs = append(m.jobs, func() after {
-		root, err := os.OpenRoot(dir)
-		if err != nil {
-			return nil
-		}
-		defer func() { _ = root.Close() }()
-		pics := map[int]*picture{}
-		budget := 32 << 20
-		for i, b := range doc.Blocks {
-			if ctx.Err() != nil {
-				return nil
-			}
-			if b.Kind != mdparse.KParagraph || len(b.Path) > 0 || !strings.HasPrefix(b.Text, "![") {
-				continue
-			}
-			spans := mdparse.ParseInline(b.Text, doc.Refs)
-			if len(spans) != 1 || spans[0].Style&mdparse.SImage == 0 {
-				continue
-			}
-			target, ok := review.Resolve("", spans[0].URL)
-			if !ok || !filepath.IsLocal(target.Path) {
-				continue
-			}
-			p := readPicture(ctx, root, target.Path, i+1)
-			if p == nil {
-				continue
-			}
-			budget -= len(p.upload)
-			if budget < 0 {
-				break
-			}
-			pics[i] = p
-		}
+		pictures := findPictures(doc, folder)
 		return func(m *model) cmd {
-			if m.doc == doc && len(pics) > 0 {
-				m.pictures = pics
+			if m.doc == doc && len(pictures) > 0 {
+				m.pictures = pictures
 				m.reflowSelection()
 			}
 			return nil
@@ -102,90 +116,156 @@ func (m *model) loadPictures() {
 	})
 }
 
-func readPicture(ctx ctxpkg.Context, root *os.Root, name string, id int) *picture {
-	f, err := root.OpenFile(name, os.O_RDONLY|unix.O_NONBLOCK, 0)
+func findPictures(doc *mdparse.Doc, folder string) map[int]*picture {
+	root, err := os.OpenRoot(folder)
 	if err != nil {
 		return nil
 	}
-	defer func() { _ = f.Close() }()
-	const limit = 8 << 20
-	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
-		return nil
-	}
-	src := io.LimitReader(f, limit)
-	if strings.ToLower(filepath.Ext(name)) == ".svg" {
-		ctx, cancel := ctxpkg.WithTimeout(ctx, 3*time.Second)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, "rsvg-convert", "-a", "-w", "1600", "-h", "1600")
-		cmd.Stdin = src
-		data, err := cmd.Output()
-		if err != nil {
-			return nil
+	defer func() { _ = root.Close() }()
+	pictures := map[int]*picture{}
+	for i := range doc.Blocks {
+		image, ok := onlyImageIn(doc, &doc.Blocks[i])
+		if !ok {
+			continue
 		}
-		src = bytes.NewReader(data)
-	}
-	data, err := io.ReadAll(src)
-	if err != nil {
-		return nil
-	}
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 16_000_000/cfg.Height {
-		return nil
-	}
-	img, format, err := image.Decode(bytes.NewReader(data))
-	if err != nil {
-		return nil
-	}
-	if format != "png" {
-		var buf bytes.Buffer
-		if png.Encode(&buf, img) != nil || buf.Len() > limit {
-			return nil
+		target, local := review.Resolve("", image.Src)
+		if !local || !filepath.IsLocal(target.Path) {
+			continue
 		}
-		data = buf.Bytes()
+		if width, height, ok := readPictureSize(root, target.Path); ok {
+			pictures[i] = &picture{id: i + 1, path: filepath.Join(folder, target.Path), width: width, height: height, wantedWidth: image.Width}
+		}
 	}
-	var out strings.Builder
-	fmt.Fprintf(&out, "\x1b_Ga=t,f=100,i=%d,", id)
-	encoded := base64.StdEncoding.EncodeToString(data)
-	for len(encoded) > 4096 {
-		out.WriteString("q=2,m=1;" + encoded[:4096] + "\x1b\\\x1b_G")
-		encoded = encoded[4096:]
+	return pictures
+}
+
+func onlyImageIn(doc *mdparse.Doc, b *mdparse.Block) (mdparse.Span, bool) {
+	isText := b.Kind == mdparse.KParagraph || b.Kind == mdparse.KListItem
+	if !isText || !strings.Contains(b.Text, "![") && !strings.Contains(b.Text, "<img") {
+		return mdparse.Span{}, false
 	}
-	out.WriteString("q=2,m=0;" + encoded + "\x1b\\")
-	return &picture{id, cfg.Width, cfg.Height, out.String()}
+	var image mdparse.Span
+	for _, sp := range mdparse.ParseInline(b.Text, doc.Refs) {
+		isImage := sp.Style&mdparse.SImage != 0
+		switch {
+		case isImage && image.Src != "", !isImage && strings.TrimSpace(sp.Text) != "":
+			return mdparse.Span{}, false
+		case isImage:
+			image = sp
+		}
+	}
+	return image, image.Src != ""
 }
 
 func (m *model) showsPicture(block int) bool {
-	return m.pictures[block] != nil && m.view == viewRead && m.cellRatio > 0 && m.col+m.room <= m.w-2 && m.bodyHeight() > 1
+	return m.pictures[block] != nil && m.view == viewRead && m.cellRatio > 0 && m.col+m.room <= m.w-2 && m.bodyHeight() > 1 &&
+		(m.pictureMode == picturesByTerminal || !m.t.plain)
 }
 
 func (m *model) reservePicture(it *item, p *picture) {
 	aspect := m.cellRatio * float64(p.height) / float64(p.width)
-	if aspect > float64(m.bodyHeight()-1) {
+	highest := float64(m.bodyHeight() - 1)
+	if aspect > highest {
 		return
 	}
-	cols := min(m.room, max(1, int(float64(m.bodyHeight()-1)/aspect)))
-	rows := max(1, int(math.Round(float64(cols)*aspect)))
+	natural := p.width
+	if p.wantedWidth > 0 {
+		natural = p.wantedWidth
+	}
+	cols := min(m.room, int(highest/aspect), int(math.Ceil(largestEnlargement*float64(natural)/m.cellWidth)))
+	cols = max(cols, 1)
+	rows := max(int(math.Round(float64(cols)*aspect)), 1)
+	if p.cols != cols || p.rows != rows {
+		p.cols, p.rows = cols, rows
+		p.forget()
+	}
 	it.imageCols, it.imageRows = int16(cols), int16(rows)
+}
+
+func (p *picture) forget() {
+	if p.state == ready {
+		p.state = unread
+	}
+	p.pixels, p.mosaic = pictureData{}, nil
+}
+
+func (m *model) paintPicture(p *picture, x, y, from, to int) {
+	switch p.state {
+	case unread:
+		m.readPixels(p)
+		return
+	case reading, unreadable:
+		return
+	}
+	m.keepReady(p)
+	if m.pictureMode == picturesAsMosaic {
+		lines := p.mosaicLines(m.t)
+		for row := from; row < to; row++ {
+			m.scr.put(x, row, lines[row-y], m.w-2)
+		}
+		return
+	}
+	skip := (from - y) * p.pixels.height / p.rows
+	height := max(1, (to-y)*p.pixels.height/p.rows-skip)
+	m.scr.pictures = append(m.scr.pictures, placement{p, x, from, p.cols, to - from, skip, height})
+}
+
+func (m *model) readPixels(p *picture) {
+	p.state = reading
+	request := pixelRequest{path: p.path, id: p.id, width: int(float64(p.cols) * m.cellWidth), height: int(float64(p.rows) * m.cellWidth / m.cellRatio)}
+	if m.pictureMode == picturesAsMosaic {
+		request.width, request.height, request.forMosaic = p.cols, p.rows*2, true
+	}
+	cols, rows := p.cols, p.rows
+	m.jobs = append(m.jobs, func() after {
+		data, ok := request.read()
+		return func(m *model) cmd {
+			switch {
+			case p.cols != cols || p.rows != rows:
+				p.state = unread
+			case !ok:
+				p.state = unreadable
+			default:
+				p.state, p.pixels = ready, data
+			}
+			return nil
+		}
+	})
+}
+
+func (m *model) keepReady(p *picture) {
+	m.readyPictures = append(slices.DeleteFunc(m.readyPictures, func(o *picture) bool { return o == p }), p)
+	for len(m.readyPictures) > mostSpareImagesReady+len(m.scr.pictures)+1 {
+		m.readyPictures[0].forget()
+		m.readyPictures = m.readyPictures[1:]
+	}
 }
 
 func (s *screen) flushPictures(b []byte, fresh bool) []byte {
 	if !fresh && slices.Equal(s.pictures, s.previous) {
 		return b
 	}
+	shows := func(all []placement, p *picture) bool {
+		return slices.ContainsFunc(all, func(o placement) bool { return o.pic == p })
+	}
 	for _, old := range s.previous {
 		action := "I"
-		if slices.ContainsFunc(s.pictures, func(p placement) bool { return p.pic == old.pic }) {
+		if shows(s.pictures, old.pic) {
 			action = "i"
 		}
 		b = fmt.Appendf(b, "\x1b_Ga=d,d=%s,i=%d,q=2\x1b\\", action, old.pic.id)
 	}
 	for _, p := range s.pictures {
-		if fresh || !slices.ContainsFunc(s.previous, func(old placement) bool { return p.pic == old.pic }) {
-			b = append(b, p.pic.upload...)
+		if fresh || !shows(s.previous, p.pic) {
+			b = append(b, p.pic.pixels.upload...)
 		}
 		b = fmt.Appendf(b, "\x1b[%d;%dH\x1b_Ga=p,i=%d,c=%d,r=%d,y=%d,h=%d,C=1,z=1,q=2\x1b\\", p.y+1, p.x+1, p.pic.id, p.cols, p.rows, p.skip, p.height)
 	}
 	s.previous = append(s.previous[:0], s.pictures...)
 	return b
+}
+
+func canConvertSVG() bool {
+	_, err := exec.LookPath("rsvg-convert")
+	return err == nil
 }

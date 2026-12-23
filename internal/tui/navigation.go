@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -282,6 +283,31 @@ func (m *model) goInside(line int) {
 	m.gotoLine(line)
 }
 
+func isPictureFile(path string) bool {
+	return slices.Contains([]string{".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".pdf"}, strings.ToLower(filepath.Ext(path)))
+}
+
+func systemOpener(target string) *exec.Cmd {
+	if opener := exec.Command("open", target); opener.Err == nil {
+		return opener
+	}
+	return exec.Command("xdg-open", target)
+}
+
+func (m *model) openOutside(name string, opener *exec.Cmd) cmd {
+	m.say("Opening %s", name)
+	return func() after {
+		out, err := opener.CombinedOutput()
+		if err == nil {
+			return nil
+		}
+		return func(m *model) cmd {
+			m.fail(fmt.Errorf("couldn't open it: %s", strings.TrimSpace(string(out)+" "+err.Error())))
+			return nil
+		}
+	}
+}
+
 func (m *model) follow(link string) cmd {
 	if label, ok := strings.CutPrefix(link, mdparse.NoteURL); ok {
 		m.goInside(m.doc.Refs.Notes[label].Line)
@@ -297,22 +323,11 @@ func (m *model) follow(link string) cmd {
 			m.say("Not opening %s. Only web and mail links open from here.", link)
 			return nil
 		}
-		p := exec.Command("open", link)
-		if rex.Inside() { // opens on the machine you sit at, not the remote one
-			p = rex.Command("open", link)
-		} else if p.Err != nil {
-			p = exec.Command("xdg-open", link)
+		opener := systemOpener(link)
+		if rex.Inside() {
+			opener = rex.Command("open", link)
 		}
-		m.say("Opening %s", link)
-		return func() after {
-			if out, err := p.CombinedOutput(); err != nil {
-				return func(m *model) cmd {
-					m.fail(fmt.Errorf("couldn't open the link: %s", strings.TrimSpace(string(out)+" "+err.Error())))
-					return nil
-				}
-			}
-			return nil
-		}
+		return m.openOutside(link, opener)
 	}
 	if t.Path == "" || t.Path == m.path {
 		if line := review.FindAnchor(m.doc, t.Anchor); line > 0 {
@@ -332,6 +347,8 @@ func (m *model) follow(link string) cmd {
 		m.fail(fmt.Errorf("no such file: %s", m.rel(t.Path)))
 	case st.IsDir():
 		m.say("%s is a folder.", m.rel(t.Path))
+	case isPictureFile(t.Path):
+		return m.openOutside(m.rel(t.Path), systemOpener(t.Path))
 	case !review.IsMarkdown(t.Path):
 		return m.editFile(t.Path, 1)
 	default:

@@ -2,6 +2,7 @@ package mdparse
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -164,6 +165,7 @@ func (sp *Span) become(text string, style Style) {
 func (sp *Span) becomeImage(t *tag) {
 	sp.become(t.attr("alt"), SImage)
 	sp.Src, sp.Title = t.attr("src"), t.attr("title")
+	sp.Width, _ = strconv.Atoi(strings.TrimSuffix(t.attr("width"), "px"))
 	if sp.URL == "" {
 		sp.URL = sp.Src
 	}

@@ -69,10 +69,10 @@ type model struct {
 
 	w, h                 int
 	scr                  screen
-	graphics             bool
-	cancelPictures       func()
-	cellRatio            float64
+	pictureMode          pictureMode
+	cellRatio, cellWidth float64
 	pictures             map[int]*picture
+	readyPictures        []*picture
 	look                 look
 	t                    *theme
 	links                linkTable
@@ -197,8 +197,8 @@ func (m *model) run(t *terminal) (err error) {
 	if err := m.draw(); err != nil {
 		return err
 	}
-	if m.path != "" && os.Getenv("TERM_PROGRAM") == "rex" {
-		m.writeControl(askGraphics)
+	if m.path != "" {
+		m.startPictures(t)
 	}
 	m.asked = m.path != "" && review.Asked(m.path)
 	m.report()
@@ -242,14 +242,12 @@ func (m *model) loop(t *terminal) error {
 	}
 	var frames <-chan time.Time
 	handle := func(e event) {
-		if e.graphics && !m.graphics {
-			m.graphics = true
-			m.measureCells(t)
-			m.loadPictures()
+		if e.graphics {
+			m.usePictures(picturesByTerminal)
 			return
 		}
 		if e.size {
-			if m.graphics {
+			if m.pictureMode != noPictures {
 				m.measureCells(t)
 			}
 			m.resize(t.size())
