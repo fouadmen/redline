@@ -54,6 +54,9 @@ const (
 )
 
 func ParseInline(s string, refs *Refs) []Span {
+	if s != "" && !mayHoldMarkup(s) {
+		return []Span{{Text: s}}
+	}
 	spans := parseInline(s, refs)
 	if strings.IndexByte(s, '<') >= 0 {
 		spans = applyInlineTags(spans, refs)
@@ -897,8 +900,17 @@ func addressEnd(s string, short bool) int {
 	return 0
 }
 
+func mayHoldMarkup(s string) bool {
+	for i := range len(s) {
+		if startsMarkup[s[i]] && (s[i] != 'w' || strings.HasPrefix(s[i:], "www.")) {
+			return true
+		}
+	}
+	return false
+}
+
 func PlainText(s string, refs *Refs) string {
-	if !strings.ContainsFunc(s, func(r rune) bool { return r < 0x80 && startsMarkup[r] }) {
+	if !mayHoldMarkup(s) {
 		return strings.TrimSpace(s)
 	}
 	var b strings.Builder

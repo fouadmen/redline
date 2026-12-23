@@ -142,6 +142,10 @@ func (m *model) paint() {
 		m.paintGrid()
 		return
 	}
+	if m.slides != nil {
+		m.paintSlides()
+		return
+	}
 	h := m.bodyHeight()
 	m.paintBody(h)
 	if m.rail >= 0 {
@@ -699,6 +703,7 @@ var helpKeys = []helpGroup{
 	}},
 	{"See more", []hint{
 		{":", "find an action by name"},
+		{"P", "present: one section or slide at a time"},
 		{"T", "look: themes, spotlight, smooth scrolling"},
 		{"z", "spotlight: dim all but what you are reading"},
 		{"D", "what changed since your last review"},
@@ -711,6 +716,7 @@ var helpKeys = []helpGroup{
 		{"f", "browse the folder. Again to hide it"},
 		{"", "in it: enter open, h l fold, / filter"},
 		{"F", "find text in all files of the folder"},
+		{"B", "list the files that link to this one"},
 		{"tab", "next file"},
 		{"e", "on the text: open the file in your editor"},
 		{"y", "copy the text under the cursor, or only the code of a listing"},

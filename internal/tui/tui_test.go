@@ -10,7 +10,7 @@ import (
 )
 
 func TestMonkey(t *testing.T) {
-	keys := strings.Split("j k J K ] [ } { ) ( g G n N / space u o t v D h w L c s x e d C a R m y Y f S ? T z left right F : Z p shift+enter enter enter enter esc esc tab backspace ctrl+s ctrl+d ctrl+u up down y !!words b", " ")
+	keys := strings.Split("j k J K ] [ } { ) ( g G n N / space u o t v D h w L c s x e d C a R m y Y f S ? T z left right F : Z p P B shift+enter enter enter enter esc esc tab backspace ctrl+s ctrl+d ctrl+u up down y !!words b", " ")
 	for seed := range uint64(60) {
 		rnd := rand.New(rand.NewPCG(seed, 1))
 		m := open(t, sample)

@@ -128,7 +128,6 @@ func centered(lines []line, room int) []line {
 }
 
 func (r *renderer) drawInside(b *mdparse.Block, room innerRoom, capital bool) []line {
-	t := r.t
 	switch r.lookOf(b) {
 	case lookDrawing:
 		lines, _ := r.drawDrawing(b, room.wide)
@@ -147,20 +146,45 @@ func (r *renderer) drawInside(b *mdparse.Block, room innerRoom, capital bool) []
 		return r.drawHeading(b, room.prose)
 	case mdparse.KRule:
 		return []line{r.drawRule(room.prose)}
-	case mdparse.KRefDef:
-		return r.wrap([]span{{"[" + b.Label + "]: " + b.URL, style{fg: t.note}}}, room.prose)
-	case mdparse.KOpen:
-		return r.wrap(r.titleSpans(b), room.prose)
-	case mdparse.KTerm:
-		return r.wrap(r.inline(b.Text, style{fg: t.bright, attr: bold}), room.prose)
-	case mdparse.KModule:
-		return r.wrap([]span{{r.moduleSummary(b), style{fg: t.note}}}, room.prose)
-	case mdparse.KExpr:
-		return r.drawComponent(b, room.prose)
 	case mdparse.KContents:
 		return r.drawContents(room.prose)
 	}
-	return []line{{}}
+	return r.wrap(r.flowingSpans(b), room.prose)
+}
+
+func (r *renderer) flowingSpans(b *mdparse.Block) []span {
+	t := r.t
+	switch b.Kind {
+	case mdparse.KHeading:
+		return r.headingSpans(b)
+	case mdparse.KRefDef:
+		return []span{{"[" + b.Label + "]: " + b.URL, style{fg: t.note}}}
+	case mdparse.KOpen:
+		return r.titleSpans(b)
+	case mdparse.KTerm:
+		return r.inline(b.Text, style{fg: t.bright, attr: bold})
+	case mdparse.KModule:
+		return []span{{r.moduleSummary(b), style{fg: t.note}}}
+	case mdparse.KExpr:
+		return r.componentSpans(b)
+	}
+	return r.textSpans(b)
+}
+
+func hasRuleBelow(b *mdparse.Block) bool { return b.Kind == mdparse.KHeading && b.Level <= 2 }
+
+func (r *renderer) headingSpans(b *mdparse.Block) []span {
+	t := r.t
+	st := style{fg: t.muted, attr: bold}
+	switch b.Level {
+	case 1, 2:
+		st.fg = t.gold
+	case 3:
+		st.fg = t.gold.mix(t.leaf, 0.8)
+	case 4:
+		st.fg = t.bright
+	}
+	return r.inline(b.Text, st)
 }
 
 func (r *renderer) wrap(spans []span, room int) []line {
@@ -334,31 +358,21 @@ func (r *renderer) drawWithInitial(spans []span, room int) []line {
 
 func (r *renderer) drawHeading(b *mdparse.Block, room int) []line {
 	t := r.t
-	if b.Level > 2 {
-		st := style{fg: t.muted, attr: bold}
-		switch b.Level {
-		case 3:
-			st.fg = t.gold.mix(t.leaf, 0.8)
-		case 4:
-			st.fg = t.bright
-		}
-		return r.wrap(r.inline(b.Text, st), room)
+	spans := r.headingSpans(b)
+	lines := r.wrap(spans, room)
+	if !hasRuleBelow(b) {
+		return lines
 	}
-	st := style{fg: t.gold, attr: bold}
 	plain := mdparse.PlainText(b.Text, r.doc.Refs)
 	hasQuery := r.query != "" && strings.Contains(strings.ToLower(plain), r.query)
-	spans := r.inline(b.Text, st)
 	hasLinkOrImage := slices.ContainsFunc(spans, func(s span) bool { return s.st.attr&under != 0 || strings.HasPrefix(s.text, imageMark) })
-	var lines []line
-	if hasQuery || hasLinkOrImage {
-		lines = r.wrap(spans, room)
-	} else {
+	if !hasQuery && !hasLinkOrImage {
 		end := t.leaf
 		if b.Level == 2 {
 			end = t.gold.mix(t.leaf, 0.35)
 		}
-		for _, l := range r.wrap([]span{{plain, st}}, room) {
-			lines = append(lines, blend(l.String(), t.gold, end, style{attr: bold}))
+		for i, l := range lines {
+			lines[i] = blend(l.String(), t.gold, end, style{attr: bold})
 		}
 	}
 	rule, from := "━", t.gold.mix(t.ground, 0.2)
@@ -368,13 +382,13 @@ func (r *renderer) drawHeading(b *mdparse.Block, room int) []line {
 	return append(lines, blend(strings.Repeat(rule, room), from, t.ground, style{}))
 }
 
-func (r *renderer) drawComponent(b *mdparse.Block, room int) []line {
+func (r *renderer) componentSpans(b *mdparse.Block) []span {
 	source := strings.Join(strings.Fields(strings.Join(b.Code, " ")), " ")
 	properties := strings.TrimSuffix(strings.TrimPrefix(source, "<"+b.Label), "/>")
-	return r.wrap([]span{
+	return []span{
 		{"‹" + clean(b.Label) + "›", style{fg: r.t.violet, attr: bold}},
 		{" " + strings.TrimSpace(clean(properties)), style{fg: r.t.note}},
-	}, room)
+	}
 }
 
 func (r *renderer) drawContents(room int) []line {

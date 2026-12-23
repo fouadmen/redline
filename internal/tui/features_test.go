@@ -215,3 +215,43 @@ func TestTableOnTheWholeScreen(t *testing.T) {
 		t.Fatal("esc should close it")
 	}
 }
+
+func TestPresentation(t *testing.T) {
+	m := open(t, "# Talk\n\nhello\n\n---\n\n## Second\n\n- point\n\n---\n\nThe end\n")
+	press(m, "P")
+	screenHas(t, m, "Talk", "hello", "1 of 3")
+	screenLacks(t, m, "Second")
+	press(m, "space")
+	screenHas(t, m, "Second", "• point", "2 of 3")
+	press(m, "G")
+	screenHas(t, m, "The end", "3 of 3")
+	for w := 24; w < 160; w += 9 {
+		m.resize(w, 12)
+		check(t, m, "slides")
+	}
+	if press(m, "esc"); m.slides != nil {
+		t.Fatal("esc should leave")
+	}
+}
+
+func TestPresentationByHeadings(t *testing.T) {
+	m := open(t, "---\ntitle: x\n---\n\n# One\n\na\n\n## Two\n\nb\n\n### Part\n\nc\n")
+	press(m, "P", "l")
+	screenHas(t, m, "Two", "Part", "2 of 2")
+}
+
+func TestWhatLinksHere(t *testing.T) {
+	m := open(t, "# Doc\n\n[one](other.md) and [[Other]]\n")
+	folder := filepath.Dir(m.path)
+	t.Chdir(folder)
+	if err := m.open(filepath.Join(folder, "other.md"), 0); err != nil {
+		t.Fatal(err)
+	}
+	c := m.findBacklinks()
+	c()(m)
+	screenHas(t, m, "What links here", "one and Other", "doc.md:3")
+	press(m, "enter")
+	if filepath.Base(m.path) != "doc.md" || m.current().start != 3 {
+		t.Fatalf("at %s:%d", m.path, m.current().start)
+	}
+}

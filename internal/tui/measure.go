@@ -115,12 +115,16 @@ func (r *renderer) measure(units []unit, index int, capital bool) []unit {
 	case look == lookCode:
 		card := r.cardSize(b, room)
 		u.rows, u.w = card.rows, card.w+room.indent
-	case look == lookText && !capital:
-		text, _ := joinSpans(r.textSpans(b))
-		u.rows, u.w = countRows(text, fixed(room.prose)), r.room
+	case capital || b.Kind == mdparse.KContents:
+		u.rows, u.w = len(r.drawBlock(b, capital)), r.room
+	case b.Kind == mdparse.KRule:
+		u.rows, u.w = 1, r.room
 	default:
-		lines := r.drawBlock(b, capital)
-		u.rows, u.w = len(lines), widest(lines)
+		text, _ := joinSpans(r.flowingSpans(b))
+		u.rows, u.w = countRows(text, fixed(room.prose)), r.room
+		if hasRuleBelow(b) {
+			u.rows++
+		}
 	}
 	return append(units, u)
 }

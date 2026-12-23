@@ -70,6 +70,8 @@ Redline reloads edits while you read. Comments follow the quoted text as it move
 | `+`, `-`, `0` | Narrow, widen, or reset the reading column |
 | `T`, `z` | Choose a theme or dim everything except the current block |
 | `f`, `F` | Toggle the file tree, or find text in all its files |
+| `P` | Present the file, one section or slide at a time. `---` splits slides |
+| `B` | List the files that link to this one |
 | `:` | Find an action by name |
 | `C`, `L` | List comments or document problems |
 

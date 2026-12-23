@@ -105,6 +105,7 @@ type model struct {
 	zoom    *zoom
 	glance  *glance
 	grid    *grid
+	slides  *slideshow
 	help    bool
 	helpTop int
 

@@ -15,6 +15,10 @@ type wrapper struct {
 func fixed(w int) func(int) int { return func(int) int { return w } }
 
 func joinSpans(ps []span) (text string, ends []int) {
+	if len(ps) == 1 {
+		text = clean(ps[0].text)
+		return text, []int{len(text)}
+	}
 	var b strings.Builder
 	ends = make([]int, len(ps))
 	for i, p := range ps {
