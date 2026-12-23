@@ -2,6 +2,8 @@
 package diagram
 
 import (
+	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"html"
@@ -82,12 +84,21 @@ func statements(src string) []string {
 	}
 	var out []string
 	open := ""
+	hidden := false
 	for l := range strings.SplitSeq(src, "\n") {
 		l = strings.TrimSpace(l)
-		if open != "" {
-			l, open = open+"<br>"+l, ""
+		if hidden {
+			hidden = !strings.Contains(l, "}")
+			continue
 		}
-		if reUnclosed.MatchString(l) && strings.Count(l, `"`)%2 == 1 && len(l) < 4000 {
+		if open != "" {
+			l, open = joinWrapped(open, l), ""
+		}
+		if block, ok := screenReaderText(l); ok {
+			hidden = block
+			continue
+		}
+		if (reUnclosed.MatchString(l) && strings.Count(l, `"`)%2 == 1 || dataContinues(l)) && len(l) < 4000 {
 			open = l
 			continue
 		}
@@ -95,13 +106,58 @@ func statements(src string) []string {
 			out = append(out, l)
 		}
 	}
+	if open != "" {
+		out = append(out, open)
+	}
 	return out
+}
+
+func joinWrapped(above, l string) string {
+	if strings.Count(above, `"`)%2 == 1 {
+		return above + "<br>" + l
+	}
+	return above + ", " + l
+}
+
+func screenReaderText(l string) (opensBlock, ok bool) {
+	rest, ok := strings.CutPrefix(l, "accTitle")
+	if !ok {
+		rest, ok = strings.CutPrefix(l, "accDescr")
+	}
+	rest = strings.TrimSpace(rest)
+	if !ok || rest == "" || rest[0] != ':' && rest[0] != '{' {
+		return false, false
+	}
+	return rest[0] == '{' && !strings.Contains(rest, "}"), true
+}
+
+func dataContinues(l string) bool {
+	i := strings.Index(l, "@{")
+	if i < 0 {
+		return false
+	}
+	depth, quoted := 0, false
+	for ; i < len(l); i++ {
+		switch l[i] {
+		case '"':
+			quoted = !quoted
+		case '{':
+			if !quoted {
+				depth++
+			}
+		case '}':
+			if !quoted {
+				depth--
+			}
+		}
+	}
+	return depth > 0
 }
 
 var (
 	reBreak  = regexp.MustCompile(`(?i)\s*<br\s*/?>\s*|\\n`)
 	reMarkup = regexp.MustCompile(`(?i)</?(?:b|i|u|em|strong|small|big|sub|sup|code|span|div|font|center|p|a)(?:\s[^>]*)?>`)
-	reIcon   = regexp.MustCompile(`\bfa[bsrl]?:fa-[\w-]+\s*`)
+	reIcon   = regexp.MustCompile(`\bfa[bsrldk]?:fa-([\w-]+)\s*`)
 	reCode   = regexp.MustCompile(`#(\w+);`)
 )
 
@@ -110,12 +166,16 @@ func label(s string) string {
 	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
 		s = s[1 : len(s)-1]
 	}
-	if len(s) >= 2 && s[0] == '`' && s[len(s)-1] == '`' {
-		s = strings.NewReplacer("**", "", "__", "").Replace(s[1 : len(s)-1])
+	markdown := len(s) >= 2 && s[0] == '`' && s[len(s)-1] == '`'
+	if markdown {
+		s = s[1 : len(s)-1]
 	}
 	s = reBreak.ReplaceAllString(s, "\n")
+	if markdown {
+		s = withoutEmphasis(s)
+	}
 	s = reMarkup.ReplaceAllString(s, "")
-	s = reIcon.ReplaceAllString(s, "")
+	s = iconsRemovedOrNamed(s)
 	s = reCode.ReplaceAllStringFunc(s, func(m string) string {
 		name := m[1 : len(m)-1]
 		if n, err := strconv.Atoi(name); err == nil && n > 31 {
@@ -135,15 +195,54 @@ func label(s string) string {
 	}, s))
 }
 
+func iconsRemovedOrNamed(s string) string {
+	if rest := reIcon.ReplaceAllString(s, ""); strings.TrimSpace(rest) != "" {
+		return rest
+	}
+	if m := reIcon.FindStringSubmatch(s); m != nil {
+		return m[1]
+	}
+	return s
+}
+
+func withoutEmphasis(s string) string {
+	s = strings.ReplaceAll(strings.ReplaceAll(s, "**", ""), "__", "")
+	if !strings.ContainsAny(s, "*_") {
+		return s
+	}
+	wordy := func(i int) bool {
+		return i >= 0 && i < len(s) && (s[i] >= 0x80 || isWord(rune(s[i])) && s[i] != '_' && s[i] != '*')
+	}
+	space := func(i int) bool { return i < 0 || i >= len(s) || s[i] == ' ' || s[i] == '\n' }
+	out := []byte(s)
+	for i := 0; i < len(s); i++ {
+		if m := s[i]; (m != '*' && m != '_') || wordy(i-1) || space(i+1) || out[i] == 0 {
+			continue
+		}
+		for j := i + 2; j < len(s) && s[j] != '\n'; j++ {
+			if s[j] == s[i] && !space(j-1) && !wordy(j+1) {
+				out[i], out[j] = 0, 0
+				break
+			}
+		}
+	}
+	return string(bytes.ReplaceAll(out, []byte{0}, nil))
+}
+
 type flow struct {
-	g       *graph
-	stack   []*cluster
-	classes map[string][2]uint32
-	styles  map[string][2]uint32
+	g            *graph
+	stack        []*cluster
+	classes      map[string][2]uint32
+	styles       map[string][2]uint32
+	classStrokes map[string]uint32
+	namedEdges   map[string][]*edge
+	linkStyles   []string
+	collapsed    []string
 }
 
 func parseFlow(lines []string) (*graph, error) {
-	f := &flow{g: newGraph(), classes: map[string][2]uint32{}, styles: map[string][2]uint32{}}
+	f := &flow{g: newGraph(), classes: map[string][2]uint32{}, styles: map[string][2]uint32{}, classStrokes: map[string]uint32{}, namedEdges: map[string][]*edge{}}
+	f.g.edgesNameGroups = true
 	head, rest, _ := strings.Cut(lines[0], ";")
 	if w := strings.Fields(head); len(w) > 1 {
 		f.g.dir = direction(w[1])
@@ -155,17 +254,11 @@ func parseFlow(lines []string) (*graph, error) {
 			}
 		}
 	}
-	for _, n := range f.g.nodes {
-		for _, c := range n.classes {
-			if col, ok := f.classes[c]; ok {
-				n.bg, n.fg = col[0], col[1]
-			}
-		}
-		if col, ok := f.styles[n.id]; ok {
-			n.bg, n.fg = col[0], col[1]
-		}
+	applyColors(f.g, f.classes, f.styles)
+	f.applyLinkStyles()
+	for _, id := range f.collapsed {
+		f.g.collapseGroup(id)
 	}
-	f.linkClusters()
 	return f.g, nil
 }
 
@@ -215,7 +308,7 @@ func (f *flow) statement(s string) error {
 		c := &cluster{title: label(rest)}
 		c.id = c.title
 		if i := strings.IndexByte(rest, '['); i > 0 && strings.HasSuffix(rest, "]") {
-			c.id, c.title = strings.TrimSpace(rest[:i]), label(rest[i+1:len(rest)-1])
+			c.id, c.title = strings.Trim(strings.TrimSpace(rest[:i]), `"`), label(rest[i+1:len(rest)-1])
 		}
 		if n := len(f.stack); n > 0 {
 			c.parent = f.stack[n-1]
@@ -230,18 +323,35 @@ func (f *flow) statement(s string) error {
 		}
 		return nil
 	case "direction":
+		d := strings.ToUpper(strings.Trim(rest, "; "))
+		if !slices.Contains([]string{"TB", "TD", "BT", "LR", "RL"}, d) {
+			return fmt.Errorf("can't read %q", s)
+		}
+		if n := len(f.stack); n > 0 {
+			f.stack[n-1].ownDir = direction(d)
+		} else {
+			f.g.dir = direction(d)
+		}
 		return nil
 	case "classDef":
 		names, style, _ := strings.Cut(rest, " ")
 		for _, n := range strings.Split(names, ",") {
 			f.classes[n] = colors(style)
+			f.classStrokes[n] = strokeColor(style)
 		}
 		return nil
 	case "class":
-		ids, class, _ := strings.Cut(rest, " ")
+		ids, class, _ := strings.Cut(strings.TrimRight(rest, "; "), " ")
 		for _, id := range strings.Split(ids, ",") {
-			if n := f.g.byID[strings.TrimSpace(id)]; n != nil {
-				n.classes = append(n.classes, strings.TrimSpace(class))
+			id = strings.TrimSpace(id)
+			for _, name := range strings.Split(class, ",") {
+				name = strings.TrimSpace(name)
+				if n := f.g.byID[id]; n != nil {
+					n.classes = append(n.classes, name)
+				}
+				for _, e := range f.namedEdges[id] {
+					e.lineColor = cmp.Or(f.classStrokes[name], e.lineColor)
+				}
 			}
 		}
 		return nil
@@ -251,7 +361,13 @@ func (f *flow) statement(s string) error {
 			f.styles[strings.TrimSpace(id)] = colors(style)
 		}
 		return nil
-	case "linkStyle", "click", "accTitle:", "accDescr:":
+	case "linkStyle":
+		f.linkStyles = append(f.linkStyles, rest)
+		return nil
+	case "click":
+		return nil
+	}
+	if f.dataForEdgeOrGroup(s) {
 		return nil
 	}
 
@@ -260,6 +376,10 @@ func (f *flow) statement(s string) error {
 		return err
 	}
 	for rest = strings.TrimSpace(rest); rest != ""; rest = strings.TrimSpace(rest) {
+		name := ""
+		if name = edgeID(rest); name != "" {
+			rest = rest[len(name)+1:]
+		}
 		e, after, ok := parseLink(rest)
 		if !ok {
 			return fmt.Errorf("can't read %q", rest)
@@ -273,6 +393,9 @@ func (f *flow) statement(s string) error {
 				c := e
 				c.from, c.to = a, b
 				f.g.edges = append(f.g.edges, &c)
+				if name != "" {
+					f.namedEdges[name] = append(f.namedEdges[name], &c)
+				}
 			}
 		}
 		from = to
@@ -300,7 +423,7 @@ var brackets = []struct {
 	open, close string
 	shape       shape
 }{
-	{"(((", ")))", circle}, {"((", "))", circle}, {"([", "])", circle}, {"[[", "]]", double}, {"[(", ")]", store},
+	{"(((", ")))", circle}, {"((", "))", circle}, {"([", "])", circle}, {"(-", "-)", round}, {"[[", "]]", double}, {"[(", ")]", store},
 	{"{{", "}}", diamond}, {"[/", "/]", square}, {"[/", `\]`, square}, {`[\`, `\]`, square}, {`[\`, "/]", square},
 	{"[", "]", square}, {"(", ")", round}, {"{", "}", diamond}, {">", "]", square},
 }
@@ -338,9 +461,11 @@ func (f *flow) node(s string) (*node, string, error) {
 		n.cl.nodes = append(n.cl.nodes, n)
 	}
 	if strings.HasPrefix(rest, "@{") {
-		if j := strings.IndexByte(rest, '}'); j > 0 {
-			f.attributes(n, rest[2:j])
-			rest = rest[j+1:]
+		if j := closing(rest[2:], "}"); j >= 0 {
+			if err := f.attributes(n, rest[2:2+j]); err != nil {
+				return nil, "", err
+			}
+			rest = rest[j+3:]
 		}
 	}
 	for _, b := range brackets {
@@ -364,20 +489,6 @@ func (f *flow) node(s string) (*node, string, error) {
 	return n, rest, nil
 }
 
-var reAttr = regexp.MustCompile(`(\w+)\s*:\s*("[^"]*"|[^,]+)`)
-
-func (f *flow) attributes(n *node, s string) {
-	for _, m := range reAttr.FindAllStringSubmatch(s, -1) {
-		switch v := label(m[2]); m[1] {
-		case "label":
-			n.label = v
-		case "shape":
-			n.shape = map[string]shape{"rounded": round, "event": round, "stadium": circle, "pill": circle, "circle": circle, "diam": diamond,
-				"diamond": diamond, "decision": diamond, "cyl": store, "database": store, "db": store, "subproc": double, "fr-rect": double}[v]
-		}
-	}
-}
-
 func closing(s, end string) int {
 	quoted := false
 	for i := 0; i < len(s); i++ {
@@ -396,6 +507,43 @@ var (
 	reOpen  = regexp.MustCompile(`^([<ox])?(--|==|-\.)\s*`)
 	reShut  = regexp.MustCompile(`(-{2,}|={2,}|\.+-)([>ox])?`)
 )
+
+func (f *flow) dataForEdgeOrGroup(s string) bool {
+	id, data, ok := strings.Cut(s, "@{")
+	if !ok || !strings.HasSuffix(data, "}") {
+		return false
+	}
+	id = strings.TrimSpace(id)
+	if f.namedEdges[id] != nil {
+		return true
+	}
+	for _, m := range compiledOnFirstUse(dataField).FindAllStringSubmatch(data, -1) {
+		if m[1] == "view" {
+			if strings.Trim(m[2], ` "'`) == "collapsed" {
+				f.collapsed = append(f.collapsed, id)
+			}
+			return true
+		}
+	}
+	return false
+}
+
+func edgeID(s string) string {
+	at := strings.IndexByte(s, '@')
+	if at <= 0 || strings.IndexFunc(s[:at], func(r rune) bool { return r != '-' && !isWord(r) }) >= 0 {
+		return ""
+	}
+	link := s[at+1:]
+	if link != "" && strings.IndexByte("<ox", link[0]) >= 0 {
+		link = link[1:]
+	}
+	for _, p := range []string{"--", "==", "-.", "~~~"} {
+		if strings.HasPrefix(link, p) {
+			return s[:at]
+		}
+	}
+	return ""
+}
 
 func parseLink(s string) (edge, string, bool) {
 	e := edge{length: 1}
@@ -460,36 +608,6 @@ func parseLink(s string) (edge, string, bool) {
 	return e, "", false
 }
 
-func (f *flow) linkClusters() {
-	gone := map[*node]*node{}
-	for _, c := range f.g.clusters {
-		n := f.g.byID[c.id]
-		if n == nil || gone[n] != nil || n.shape != square || n.label != n.id {
-			continue
-		}
-		if inner := firstNode(c, func(k *node) bool { return k != n && gone[k] == nil }); inner != nil {
-			gone[n] = inner
-		}
-	}
-	if len(gone) == 0 {
-		return
-	}
-	stays := func(n *node) *node {
-		for gone[n] != nil {
-			n = gone[n]
-		}
-		return n
-	}
-	for _, e := range f.g.edges {
-		e.from, e.to = stays(e.from), stays(e.to)
-	}
-	left := func(n *node) bool { return gone[n] != nil }
-	f.g.nodes = slices.DeleteFunc(f.g.nodes, left)
-	for _, c := range f.g.clusters {
-		c.nodes = slices.DeleteFunc(c.nodes, left)
-	}
-}
-
 func firstNode(c *cluster, ok func(*node) bool) *node {
 	for _, n := range c.nodes {
 		if ok(n) {
@@ -516,27 +634,6 @@ func colors(s string) [2]uint32 {
 		out[i] = color(m[2])
 	}
 	return out
-}
-
-var named = map[string]uint32{"red": 0xff0000, "green": 0x008000, "blue": 0x0000ff, "yellow": 0xffff00, "orange": 0xffa500, "purple": 0x800080,
-	"pink": 0xffc0cb, "gray": 0x808080, "grey": 0x808080, "lightgreen": 0x90ee90, "lightblue": 0xadd8e6, "lightyellow": 0xffffe0, "black": 0x000000, "white": 0xffffff}
-
-func color(s string) uint32 {
-	if v, ok := named[strings.ToLower(s)]; ok {
-		return v | RGBFlag
-	}
-	s = strings.TrimPrefix(s, "#")
-	if len(s) == 3 || len(s) == 4 {
-		s = string([]byte{s[0], s[0], s[1], s[1], s[2], s[2]})
-	}
-	if len(s) < 6 {
-		return 0
-	}
-	v, err := strconv.ParseUint(s[:6], 16, 32)
-	if err != nil {
-		return 0
-	}
-	return uint32(v) | RGBFlag
 }
 
 var reHead = regexp.MustCompile(`(?m)^(\s*)((?:graph|flowchart)(?:-elk)?)\s+(\w+)|^(\s*)(stateDiagram(?:-v2)?|erDiagram|classDiagram)\s*$`)

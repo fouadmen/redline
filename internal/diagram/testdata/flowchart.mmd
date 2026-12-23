@@ -1,0 +1,487 @@
+=== 01
+flowchart LR
+    draft[Write a draft] --> review{Approved?}
+    review -->|Yes| publish[Publish]
+    review -->|No| revise[Revise]
+=== 02
+flowchart LR
+    id
+=== 03
+flowchart LR
+    A[Draft] --> B[Publish]
+=== 04
+flowchart LR
+    id["This ❤ Unicode"]
+=== 05
+flowchart LR
+    markdown["`This **is** _Markdown_`"]
+    newLines["`Line1
+    Line 2
+    Line 3`"]
+    markdown --> newLines
+=== 06
+flowchart TD
+    Start --> Stop
+=== 07
+flowchart LR
+    Start --> Stop
+=== 08
+flowchart LR
+    A[Hard edge] -->|Link text| B(Round edge)
+    B --> C{Decision}
+    C -->|One| D[Result one]
+    C -->|Two| E[Result two]
+=== 09
+flowchart LR
+    id1(This is the text in the box)
+=== 10
+flowchart LR
+    id1([This is the text in the box])
+=== 11
+flowchart LR
+    id1[[This is the text in the box]]
+=== 12
+flowchart LR
+    id1[(Database)]
+=== 13
+flowchart LR
+    id1((This is the text in the circle))
+=== 14
+flowchart LR
+    id1>This is the text in the box]
+=== 15
+flowchart LR
+    id1{This is the text in the box}
+=== 16
+flowchart LR
+    id1{{This is the text in the box}}
+=== 17
+flowchart TD
+    id1[/This is the text in the box/]
+=== 18
+flowchart TD
+    id1[\This is the text in the box\]
+=== 19
+flowchart TD
+    A[/Christmas\]
+=== 20
+flowchart TD
+    B[\Go shopping/]
+=== 21
+flowchart TD
+    id1(((This is the text in the circle)))
+=== 22
+flowchart TD
+    id1(-This is the text in the ellipse-)
+=== 23
+flowchart RL
+    A@{ shape: manual-file, label: "File Handling"}
+    B@{ shape: manual-input, label: "User Input"}
+    C@{ shape: docs, label: "Multiple Documents"}
+    D@{ shape: procs, label: "Process Automation"}
+    E@{ shape: paper-tape, label: "Paper Records"}
+=== 24
+flowchart TD
+    A@{ shape: rect, label: "This is a process" }
+=== 25
+flowchart TD
+    A@{ shape: rounded, label: "This is an event" }
+=== 26
+flowchart TD
+    A@{ shape: stadium, label: "Terminal point" }
+=== 27
+flowchart TD
+    A@{ shape: subproc, label: "This is a subprocess" }
+=== 28
+flowchart TD
+    A@{ shape: cyl, label: "Database" }
+=== 29
+flowchart TD
+    A@{ shape: circle, label: "Start" }
+=== 30
+flowchart TD
+    A@{ shape: odd, label: "Odd shape" }
+=== 31
+flowchart TD
+    A@{ shape: diamond, label: "Decision" }
+=== 32
+flowchart TD
+    A@{ shape: hex, label: "Prepare conditional" }
+=== 33
+flowchart TD
+    A@{ shape: lean-r, label: "Input/Output" }
+=== 34
+flowchart TD
+    A@{ shape: lean-l, label: "Output/Input" }
+=== 35
+flowchart TD
+    A@{ shape: datastore, label: "Datastore" }
+=== 36
+flowchart TD
+    A@{ shape: trap-b, label: "Priority action" }
+=== 37
+flowchart TD
+    A@{ shape: trap-t, label: "Manual operation" }
+=== 38
+flowchart TD
+    A@{ shape: dbl-circ, label: "Stop" }
+=== 39
+flowchart TD
+    A@{ shape: text, label: "This is a text block" }
+=== 40
+flowchart TD
+    A@{ shape: notch-rect, label: "Card" }
+=== 41
+flowchart TD
+    A@{ shape: lin-rect, label: "Lined process" }
+=== 42
+flowchart TD
+    A@{ shape: sm-circ, label: "Small start" }
+=== 43
+flowchart TD
+    A@{ shape: framed-circle, label: "Stop" }
+=== 44
+flowchart TD
+    A@{ shape: fork, label: "Fork or Join" }
+=== 45
+flowchart TD
+    A@{ shape: hourglass, label: "Collate" }
+=== 46
+flowchart TD
+    A@{ shape: comment, label: "Comment" }
+=== 47
+flowchart TD
+    A@{ shape: brace-r, label: "Comment" }
+=== 48
+flowchart TD
+    A@{ shape: braces, label: "Comment" }
+=== 49
+flowchart TD
+    A@{ shape: bolt, label: "Communication link" }
+=== 50
+flowchart TD
+    A@{ shape: doc, label: "Document" }
+=== 51
+flowchart TD
+    A@{ shape: delay, label: "Delay" }
+=== 52
+flowchart TD
+    A@{ shape: das, label: "Direct access storage" }
+=== 53
+flowchart TD
+    A@{ shape: lin-cyl, label: "Disk storage" }
+=== 54
+flowchart TD
+    A@{ shape: curv-trap, label: "Display" }
+=== 55
+flowchart TD
+    A@{ shape: div-rect, label: "Divided process" }
+=== 56
+flowchart TD
+    A@{ shape: tri, label: "Extract" }
+=== 57
+flowchart TD
+    A@{ shape: win-pane, label: "Internal storage" }
+=== 58
+flowchart TD
+    A@{ shape: f-circ, label: "Junction" }
+=== 59
+flowchart TD
+    A@{ shape: lin-doc, label: "Lined document" }
+=== 60
+flowchart TD
+    A@{ shape: notch-pent, label: "Loop limit" }
+=== 61
+flowchart TD
+    A@{ shape: flip-tri, label: "Manual file" }
+=== 62
+flowchart TD
+    A@{ shape: sl-rect, label: "Manual input" }
+=== 63
+flowchart TD
+    A@{ shape: docs, label: "Multiple documents" }
+=== 64
+flowchart TD
+    A@{ shape: processes, label: "Multiple processes" }
+=== 65
+flowchart TD
+    A@{ shape: flag, label: "Paper tape" }
+=== 66
+flowchart TD
+    A@{ shape: bow-rect, label: "Stored data" }
+=== 67
+flowchart TD
+    A@{ shape: cross-circ, label: "Summary" }
+=== 68
+flowchart TD
+    A@{ shape: tag-doc, label: "Tagged document" }
+=== 69
+flowchart TD
+    A@{ shape: tag-rect, label: "Tagged process" }
+=== 70
+flowchart TD
+    A@{ icon: "fa:user", form: "square", label: "User Icon", pos: "t", h: 60 }
+=== 71
+flowchart TD
+  %% My image with a constrained aspect ratio
+  A@{ img: "https://mermaid.js.org/favicon.svg", label: "My example image label", pos: "t", h: 60, constraint: "on" }
+=== 72
+flowchart LR
+    A-->B
+=== 73
+flowchart LR
+    A --- B
+=== 74
+flowchart LR
+    A-- This is the text! ---B
+=== 75
+flowchart LR
+    A---|This is the text|B
+=== 76
+flowchart LR
+    A-->|text|B
+=== 77
+flowchart LR
+    A-- text -->B
+=== 78
+flowchart LR
+   A-.->B;
+=== 79
+flowchart LR
+   A-. text .-> B
+=== 80
+flowchart LR
+   A ==> B
+=== 81
+flowchart LR
+   A == text ==> B
+=== 82
+flowchart LR
+    A ~~~ B
+=== 83
+flowchart LR
+   A -- text --> B -- text2 --> C
+=== 84
+flowchart LR
+   a --> b & c--> d
+=== 85
+flowchart TB
+    A & B--> C & D
+=== 86
+flowchart TB
+    A --> C
+    A --> D
+    B --> C
+    B --> D
+=== 87
+flowchart LR
+  A e1@--> B
+=== 88
+flowchart LR
+  A e1@==> B
+  e1@{ animate: true }
+=== 89
+flowchart LR
+  A e1@--> B
+  e1@{ animation: fast }
+=== 90
+flowchart LR
+  A e1@--> B
+  classDef animate stroke-dasharray: 9,5,stroke-dashoffset: 900,animation: dash 25s linear infinite;
+  class e1 animate
+=== 91
+flowchart LR
+  Client e1@--> API
+  API e2@--> Cache
+  Cache e3@-->|miss| DB
+  DB e4@--> API
+  API e5@--> Client
+  e1@{ step: 1 }
+  e2@{ step: 2 }
+  e3@{ step: 3 }
+  e4@{ step: 4 }
+  e5@{ step: 5 }
+=== 92
+---
+config:
+  flowchart:
+    stepDuration: 0.5
+---
+flowchart LR
+  Client e1@--> API
+  API e2@--> Client
+  e1@{ step: 1 }
+  e2@{ step: 2 }
+=== 93
+flowchart LR
+    A --o B
+=== 94
+flowchart LR
+    A --x B
+=== 95
+flowchart LR
+    A o--o B
+    B <--> C
+    C x--x D
+=== 96
+flowchart TD
+    A[Start] --> B{Is it?}
+    B -->|Yes| C[OK]
+    C --> D[Rethink]
+    D --> B
+    B ---->|No| E[End]
+=== 97
+flowchart TD
+    A[Start] --> B{Is it?}
+    B -- Yes --> C[OK]
+    C --> D[Rethink]
+    D --> B
+    B -- No ----> E[End]
+=== 98
+flowchart LR
+    id1["This is the (text) in the box"]
+=== 99
+    flowchart LR
+        A["A double quote:#quot;"] --> B["A dec char:#9829;"]
+=== 100
+flowchart TB
+    c1-->a2
+    subgraph one
+    a1-->a2
+    end
+    subgraph two
+    b1-->b2
+    end
+    subgraph three
+    c1-->c2
+    end
+=== 101
+flowchart TB
+    c1-->a2
+    subgraph ide1 [one]
+    a1-->a2
+    end
+=== 102
+flowchart TB
+    c1-->a2
+    subgraph one
+    a1-->a2
+    end
+    subgraph two
+    b1-->b2
+    end
+    subgraph three
+    c1-->c2
+    end
+    one --> two
+    three --> two
+    two --> c2
+=== 103
+flowchart LR
+  subgraph TOP
+    direction TB
+    subgraph B1
+        direction RL
+        i1 -->f1
+    end
+    subgraph B2
+        direction BT
+        i2 -->f2
+    end
+  end
+  A --> TOP --> B
+  B1 --> B2
+=== 104
+flowchart LR
+    subgraph subgraph1
+        direction TB
+        top1[top] --> bottom1[bottom]
+    end
+    subgraph subgraph2
+        direction TB
+        top2[top] --> bottom2[bottom]
+    end
+    %% ^ These subgraphs are identical, except for the links to them:
+
+    %% Link *to* subgraph1: subgraph1 direction is maintained
+    outside --> subgraph1
+    %% Link *within* subgraph2:
+    %% subgraph2 inherits the direction of the top-level graph (LR)
+    outside ---> top2
+=== 105
+flowchart TD
+    Start --> one
+    subgraph one [My Group]
+        A --> B
+        B --> C
+    end
+    one --> End
+    one@{ view: collapsed }
+=== 106
+flowchart LR
+subgraph "One"
+  a("`The **cat**
+  in the hat`") -- "edge label" --> b{{"`The **dog** in the hog`"}}
+end
+subgraph "`**Two**`"
+  c("`The **cat**
+  in the hat`") -- "`Bold **edge label**`" --> d("The dog in the hog")
+end
+=== 107
+flowchart LR
+    A-->B
+    B-->C
+    C-->D
+    click A callback "Tooltip for a callback"
+    click B "https://www.github.com" "This is a tooltip for a link"
+    click C call callback() "Tooltip for a callback"
+    click D href "https://www.github.com" "This is a tooltip for a link"
+=== 108
+flowchart LR
+    A-->B
+    B-->C
+    C-->D
+    D-->E
+    click A "https://www.github.com" _blank
+    click B "https://www.github.com" "Open this in a new tab" _blank
+    click C href "https://www.github.com" _blank
+    click D href "https://www.github.com" "Open this in a new tab" _blank
+=== 109
+flowchart LR
+%% this is a comment A -- text --> B{node}
+   A -- text --> B -- text2 --> C
+=== 110
+flowchart LR
+    A e1@==> B
+    A e2@--> C
+    e1@{ curve: linear }
+    e2@{ curve: natural }
+=== 111
+flowchart LR
+    id1(Start)-->id2(Stop)
+    style id1 fill:#f9f,stroke:#333,stroke-width:4px
+    style id2 fill:#bbf,stroke:#f66,stroke-width:2px,color:#fff,stroke-dasharray: 5 5
+=== 112
+flowchart LR
+    A:::someclass --> B
+    classDef someclass fill:#f96
+=== 113
+flowchart LR
+    A:::foo & B:::bar --> C:::foobar
+    classDef foo stroke:#f00
+    classDef bar stroke:#0f0
+    classDef foobar stroke:#00f
+=== 114
+flowchart LR
+    A:::myStyle --> B
+    classDef myStyle fill:#ff0000,stroke:#ffff00,stroke-width:4px
+=== 115
+flowchart TD
+    B["fa:fa-twitter for peace"]
+    B-->C[fa:fa-ban forbidden]
+    B-->D(fa:fa-spinner)
+    B-->E(A fa:fa-camera-retro perhaps?)
+=== 116
+flowchart TD
+    B["fa:fa-twitter for peace"]
+    B-->C["fab:fa-truck-bold a custom icon"]

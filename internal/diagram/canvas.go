@@ -48,10 +48,11 @@ type Canvas struct {
 }
 
 type wire struct {
-	src, dst int
-	mask     uint8
-	kind     lineKind
-	hue      int8
+	src, dst  int
+	mask      uint8
+	kind      lineKind
+	hue       int8
+	lineColor uint32
 }
 
 func (w wire) joins(o wire) bool { return w.src == o.src || w.dst != 0 && w.dst == o.dst }
@@ -242,6 +243,9 @@ func (c *Canvas) settle() {
 		}
 		p := &c.Cells[i]
 		p.Ch, p.Role, p.Hue, p.Cont = glyph(w.mask, w.kind), Line, w.hue, false
+		if w.lineColor != 0 {
+			p.Bg = w.lineColor
+		}
 	}
 }
 

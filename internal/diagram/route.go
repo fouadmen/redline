@@ -405,7 +405,11 @@ func (l *layout) paint() *Canvas {
 		m1 := l.rankAt[k.max] + l.rankLen[k.max] - 1 + after.lead + (depthEnd(k)-1)*l.pitch() + 1
 		x0, y0, x1, y1 := l.rect(m0, l.pos[k.left], m1, l.pos[k.right])
 		c.tint(x0, y0, x1, y1, GroupTint, 0)
-		c.box(x0, y0, x1, y1, "╭╮╰╯─│", Frame, 0)
+		frame := "╭╮╰╯─│"
+		if k.dashed {
+			frame = "╭╮╰╯╌╎"
+		}
+		c.box(x0, y0, x1, y1, frame, Frame, 0)
 		if k.title != "" {
 			titles = append(titles, title{x0, x1, y0, k.title})
 		}
@@ -433,6 +437,7 @@ func (l *layout) paint() *Canvas {
 		end         bool
 		head        string
 		hue         int8
+		color       uint32
 	}
 	var tips []tip
 	for i := 1; i < len(l.gaps); i++ {
@@ -448,18 +453,18 @@ func (l *layout) paint() *Canvas {
 				}
 				to, _ := l.span(k.to)
 				hue := k.e.from.hue
-				w := wire{src: source[k.e], kind: k.e.kind, hue: hue}
+				w := wire{src: source[k.e], kind: k.e.kind, hue: hue, lineColor: k.e.lineColor}
 				last := w
 				if k.to.n != nil {
 					last.dst = target[k.e]
 				}
 				if h := k.headAt(true); k.to.n != nil && h != "" {
 					to--
-					tips = append(tips, tip{to, k.toP, true, h, hue})
+					tips = append(tips, tip{to, k.toP, true, h, hue, k.e.lineColor})
 				}
 				if h := k.headAt(false); k.from.n != nil && h != "" {
 					from++
-					tips = append(tips, tip{from, k.fromP, false, h, hue})
+					tips = append(tips, tip{from, k.fromP, false, h, hue, k.e.lineColor})
 				}
 				draw := func(w wire, m0, c0, m1, c1 int) {
 					x0, y0 := l.xy(m0, c0)
@@ -479,19 +484,14 @@ func (l *layout) paint() *Canvas {
 	}
 	c.settle()
 	for _, t := range titles {
-		text := " " + cut(t.text, t.x1-t.x0-3) + " "
-		w, at := width(text), t.x0+2
-		for x := t.x0 + 2; x+w <= t.x1; x++ {
-			if !slices.ContainsFunc(c.Row(t.y)[x:x+w], func(p Cell) bool { return p.Role == Line }) {
-				at = x
-				break
-			}
-		}
-		c.text(at, t.y, text, FrameTitle, 0)
+		c.frameTitle(t.x0, t.x1, t.y, t.text)
 	}
 	for _, t := range tips {
 		x, y := l.xy(t.main, t.cross)
 		c.put(x, y, l.tipGlyph(t.head, t.end), Arrow, t.hue)
+		if t.color != 0 {
+			c.at(x, y).Bg = t.color
+		}
 	}
 
 	for _, r := range l.ranks {
@@ -503,9 +503,15 @@ func (l *layout) paint() *Canvas {
 				c.node(s.n, x0, y0, x1, y1)
 			case s.label && !s.e.hidden:
 				x0, y0, x1, y1 := l.rect(m0, l.start(s), m1, l.start(s)+s.size-1)
-				y0 += (y1 - y0 + 1 - len(s.e.lines)) / 2
-				for k, line := range s.e.lines {
-					c.text(x0+(x1-x0+1-width(line))/2, y0+k, line, Label, s.e.from.hue)
+				lines := l.labelLinesFacingEnds(s.e)
+				y0 += (y1 - y0 + 1 - len(lines)) / 2
+				for k, line := range lines {
+					at := x0 + (x1-x0+1-width(line))/2
+					for i := range c.text(at, y0+k, line, Label, s.e.from.hue) {
+						if s.e.lineColor != 0 {
+							c.at(at+i, y0+k).Bg = s.e.lineColor
+						}
+					}
 				}
 			}
 		}
@@ -517,6 +523,10 @@ func (l *layout) tipGlyph(head string, atEnd bool) string {
 	switch head {
 	case "circle":
 		return "●"
+	case "ring":
+		return "○"
+	case "contains":
+		return "⊕"
 	case "cross":
 		return "✕"
 	case "diamond":
@@ -548,6 +558,36 @@ func cut(s string, w int) string {
 	return out + "…"
 }
 
+func (c *Canvas) colorBorder(x0, y0, x1, y1 int, color uint32) {
+	for y := y0; y <= y1; y++ {
+		for x := x0; x <= x1; x++ {
+			if x == x0 || x == x1 || y == y0 || y == y1 {
+				p := c.at(x, y)
+				p.Tint, p.Bg = NoTint, color
+			}
+		}
+	}
+}
+
+func (c *Canvas) addJunctions(x0, y0, x1, y1 int, role Role, hue int8) {
+	for x := x0 + 1; x < x1; x++ {
+		if c.touches(x, y1, south) {
+			c.put(x, y1, "┬", role, hue)
+		}
+		if c.touches(x, y0, north) {
+			c.put(x, y0, "┴", role, hue)
+		}
+	}
+	for y := y0 + 1; y < y1; y++ {
+		if c.touches(x1, y, east) {
+			c.put(x1, y, "├", role, hue)
+		}
+		if c.touches(x0, y, west) {
+			c.put(x0, y, "┤", role, hue)
+		}
+	}
+}
+
 func (c *Canvas) node(n *node, x0, y0, x1, y1 int) {
 	for y := y0; y <= y1; y++ {
 		for x := x0; x <= x1; x++ {
@@ -555,32 +595,26 @@ func (c *Canvas) node(n *node, x0, y0, x1, y1 int) {
 			p.Ch, p.Role, p.Cont = "", Blank, false
 		}
 	}
+	if n.content != nil {
+		n.content.paint(c, n, x0, y0, x1, y1)
+		return
+	}
 	mid := (x0 + x1) / 2
 	if n.shape == start || n.shape == end {
 		c.put(mid, (y0+y1)/2, map[shape]string{start: "●", end: "◉"}[n.shape], Strong, n.hue)
 		return
 	}
-	glyphs := map[shape]string{round: "╭╮╰╯─│", circle: "╭╮╰╯─│", store: "╭╮╰╯─│", diamond: "╱╲╲╱─│", double: "╓╖╙╜─║", note: "┌┐└┘┄┆"}[n.shape]
+	glyphs := map[shape]string{round: "╭╮╰╯─│", circle: "╭╮╰╯─│", store: "╭╮╰╯─│", diamond: "╱╲╲╱─│", double: "╓╖╙╜─║", note: "┌┐└┘┄┆", openSided: "───── ", borderless: "      "}[n.shape]
 	if glyphs == "" {
 		glyphs = "┌┐└┘─│"
 	}
-	c.tint(x0, y0, x1, y1, n.hue, n.bg)
-	c.box(x0, y0, x1, y1, glyphs, Border, n.hue)
-	for x := x0 + 1; x < x1; x++ {
-		if c.touches(x, y1, south) {
-			c.put(x, y1, "┬", Border, n.hue)
-		}
-		if c.touches(x, y0, north) {
-			c.put(x, y0, "┴", Border, n.hue)
-		}
+	if n.shape != borderless {
+		c.tint(x0, y0, x1, y1, n.hue, n.bg)
 	}
-	for y := y0 + 1; y < y1; y++ {
-		if c.touches(x1, y, east) {
-			c.put(x1, y, "├", Border, n.hue)
-		}
-		if c.touches(x0, y, west) {
-			c.put(x0, y, "┤", Border, n.hue)
-		}
+	c.box(x0, y0, x1, y1, glyphs, Border, n.hue)
+	c.addJunctions(x0, y0, x1, y1, Border, n.hue)
+	if n.borderColor != 0 {
+		c.colorBorder(x0, y0, x1, y1, n.borderColor)
 	}
 	if n.fg != 0 {
 		for y := y0; y <= y1; y++ {

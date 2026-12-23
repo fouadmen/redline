@@ -3,6 +3,7 @@ package diagram
 import (
 	"cmp"
 	"slices"
+	"strings"
 )
 
 type shape uint8
@@ -18,6 +19,9 @@ const (
 	end
 	table
 	note
+	borderless
+	openSided
+	forkShape
 )
 
 type row struct {
@@ -26,14 +30,16 @@ type row struct {
 }
 
 type node struct {
-	id      string
-	label   string
-	shape   shape
-	rows    []row
-	cl      *cluster
-	classes []string
-	fg, bg  uint32
-	hue     int8
+	id          string
+	label       string
+	shape       shape
+	rows        []row
+	cl          *cluster
+	classes     []string
+	fg, bg      uint32
+	borderColor uint32
+	hue         int8
+	content     nodeContent
 
 	lines      []string
 	main, size int
@@ -41,22 +47,32 @@ type node struct {
 	out, in    []*edge
 }
 
+type nodeContent interface {
+	size() (w, h int)
+	paint(c *Canvas, n *node, x0, y0, x1, y1 int)
+}
+
 type edge struct {
-	from, to   *node
-	label      string
-	kind       lineKind
-	head, tail string
-	length     int
-	hidden     bool
-	back       bool
-	lines      []string
+	from, to         *node
+	label            string
+	kind             lineKind
+	head, tail       string
+	length           int
+	hidden           bool
+	back             bool
+	lines            []string
+	lineColor        uint32
+	fromText, toText string
 }
 
 type cluster struct {
-	id, title string
-	parent    *cluster
-	kids      []*cluster
-	nodes     []*node
+	id, title  string
+	parent     *cluster
+	kids       []*cluster
+	nodes      []*node
+	ownDir     string
+	dashed     bool
+	concurrent bool
 
 	min, max    int
 	left, right int
@@ -64,11 +80,12 @@ type cluster struct {
 }
 
 type graph struct {
-	dir      string
-	nodes    []*node
-	byID     map[string]*node
-	edges    []*edge
-	clusters []*cluster
+	dir             string
+	nodes           []*node
+	byID            map[string]*node
+	edges           []*edge
+	clusters        []*cluster
+	edgesNameGroups bool
 }
 
 func newGraph() *graph { return &graph{dir: "TB", byID: map[string]*node{}} }
@@ -112,6 +129,10 @@ type try struct {
 }
 
 func (g *graph) draw(maxW int) *Canvas {
+	if g.edgesNameGroups {
+		g.boxGroups(maxW)
+		g.moveGroupEdgesInside()
+	}
 	parts := g.parts()
 	if len(parts) == 0 {
 		return nil
@@ -308,11 +329,14 @@ func (l *layout) measure() {
 			n.hue = int8(i%Hues) + 1
 		}
 		w, h := 0, 0
-		switch n.shape {
-		case start, end:
+		switch {
+		case n.content != nil:
+			n.lines = nil
+			w, h = n.content.size()
+		case n.shape == start || n.shape == end:
 			n.lines = nil
 			w, h = 3, 1
-		case table:
+		case n.shape == table:
 			w, h = tableSize(n)
 		default:
 			n.lines = wrapText(n.label, l.wrap)
@@ -346,7 +370,45 @@ func (l *layout) measure() {
 		if e.lines = nil; e.label != "" {
 			e.lines = wrapName(e.label, max(l.wrap*2/3, 10), 22)
 		}
+		switch {
+		case e.fromText == "" && e.toText == "":
+		case l.across && len(e.lines) < 2:
+			e.lines = oneLine(e.fromText, e.label, e.toText)
+		default:
+			e.lines = stackEnds(e.fromText, e.lines, e.toText)
+		}
 	}
+}
+
+func oneLine(parts ...string) []string {
+	return []string{strings.Join(strings.Fields(strings.Join(parts, " ")), " ")}
+}
+
+func stackEnds(top string, middle []string, bottom string) []string {
+	var out []string
+	if top != "" {
+		out = append(out, top)
+	}
+	out = append(out, middle...)
+	if bottom != "" {
+		out = append(out, bottom)
+	}
+	return out
+}
+
+func (l *layout) labelLinesFacingEnds(e *edge) []string {
+	drawnBackwards := e.back != (l.dir == "BT" || l.dir == "RL")
+	if !drawnBackwards || e.fromText == "" && e.toText == "" {
+		return e.lines
+	}
+	var middle []string
+	if e.label != "" {
+		middle = wrapName(e.label, max(l.wrap*2/3, 10), 22)
+	}
+	if l.across && len(middle) < 2 {
+		return oneLine(e.toText, e.label, e.fromText)
+	}
+	return stackEnds(e.toText, middle, e.fromText)
 }
 
 func tableSize(n *node) (w, h int) {

@@ -124,13 +124,12 @@ func parseState(lines []string) (*graph, error) {
 			get(l, false)
 		}
 	}
-	f := &flow{g: g}
 	for _, c := range g.clusters {
 		if n := g.byID[c.id]; n != nil {
 			n.shape = square
 		}
 	}
-	f.linkClusters()
+	g.edgesNameGroups = true
 	return g, nil
 }
 

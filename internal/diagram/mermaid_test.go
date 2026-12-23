@@ -146,6 +146,8 @@ func missing(src string, c *Canvas) string {
 		g, _ = parseState(lines[1:])
 	case strings.HasPrefix(kind, "er"):
 		g, _ = parseER(lines[1:])
+	case strings.HasPrefix(kind, "class"):
+		g, _ = parseClass(lines[1:])
 	}
 	if g == nil {
 		return ""
@@ -164,8 +166,13 @@ func missing(src string, c *Canvas) string {
 			}
 		}
 	}
+	groups := map[string]bool{}
+	for _, c := range g.clusters {
+		groups[c.id] = true
+	}
 	for _, n := range g.nodes {
-		if n.shape != start && n.shape != end {
+		standIn := groups[n.id] && n.label == n.id
+		if n.shape != start && n.shape != end && !standIn {
 			need(n.label)
 		}
 		for _, r := range n.rows {
@@ -174,8 +181,11 @@ func missing(src string, c *Canvas) string {
 	}
 	for _, e := range g.edges {
 		if !e.hidden && e.from != e.to {
-			need(e.label)
+			need(e.label + e.fromText + e.toText)
 		}
+	}
+	for _, c := range g.clusters {
+		need(c.title)
 	}
 	return out
 }
