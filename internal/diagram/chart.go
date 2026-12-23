@@ -195,6 +195,29 @@ func wrap(s string, w int) []string {
 	return wrapName(s, w, w)
 }
 
+func longestWord(s string) int {
+	w := 0
+	for f := range strings.FieldsSeq(s) {
+		w = max(w, width(f))
+	}
+	return w
+}
+
+func frontValue(front, key string) string {
+	for l := range strings.SplitSeq(front, "\n") {
+		if k, v, ok := strings.Cut(strings.TrimSpace(l), ":"); ok && k == key {
+			return strings.Trim(strings.TrimSpace(v), `"'`)
+		}
+	}
+	return ""
+}
+
+func hueAt(i int) int8 { return int8(i%Hues) + 1 }
+
+func (c *Canvas) center(x, y, w int, s string, role Role, hue int8) {
+	c.text(x+max(w-width(s), 0)/2, y, s, role, hue)
+}
+
 func widestLine(s string) int {
 	w := 0
 	for l := range strings.SplitSeq(s, "\n") {
