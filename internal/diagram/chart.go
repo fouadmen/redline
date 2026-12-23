@@ -132,6 +132,18 @@ func shortNumber(v float64) string {
 	return s
 }
 
+func arrowOutsideQuotes(s string) int {
+	quoted := false
+	for i := 0; i+3 <= len(s); i++ {
+		if s[i] == '"' {
+			quoted = !quoted
+		} else if !quoted && s[i:i+3] == "-->" {
+			return i
+		}
+	}
+	return -1
+}
+
 func blankCanvas(w, h int) (*Canvas, error) {
 	if w < 0 || h < 0 || w > maxCells || h > maxCells || w*h > maxCells {
 		return nil, errTooBig
