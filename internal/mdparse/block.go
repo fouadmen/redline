@@ -108,7 +108,7 @@ func (p *parser) source(index int) string {
 	if index == 0 {
 		line = strings.TrimPrefix(line, "\ufeff")
 	}
-	return expandTabs(line)
+	return ExpandTabs(line)
 }
 
 func (p *parser) sourceInside(index, depth int) (string, bool) {

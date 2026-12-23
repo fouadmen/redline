@@ -4,7 +4,7 @@ import "strings"
 
 func isBlank(s string) bool { return indentOf(s) == len(s) }
 
-func expandTabs(s string) string {
+func ExpandTabs(s string) string {
 	if strings.IndexByte(s, '\t') < 0 {
 		return s
 	}

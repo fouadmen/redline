@@ -13,10 +13,20 @@ func (r *renderer) source() []unit {
 	const linesPerChunk = 2048
 	inParallel((len(units)+linesPerChunk-1)/linesPerChunk, func(chunk int) {
 		for i := chunk * linesPerChunk; i < min((chunk+1)*linesPerChunk, len(units)); i++ {
-			units[i] = unit{start: i + 1, end: i + 1, block: noBlock, rows: countRows(clean(r.doc.Lines[i]), fixed(r.sourceRoom())), w: r.room}
+			units[i] = unit{start: i + 1, end: i + 1, block: noBlock, rows: countRows(clean(r.sourceLine(i+1)), fixed(r.sourceRoom())), w: r.room}
 		}
 	})
 	return units
+}
+
+func (r *renderer) sourceLine(number int) string { return mdparse.ExpandTabs(r.doc.Lines[number-1]) }
+
+func joinExpanded(lines []string) string {
+	expanded := make([]string, len(lines))
+	for i, l := range lines {
+		expanded[i] = mdparse.ExpandTabs(l)
+	}
+	return strings.Join(expanded, "\n")
 }
 
 func (r *renderer) lineNumberWidth() int { return len(fmt.Sprint(len(r.doc.Lines))) }
@@ -27,7 +37,7 @@ func (r *renderer) drawSourceLine(number int) []line {
 }
 
 func (r *renderer) highlightSource(number int) []span {
-	l := r.doc.Lines[number-1]
+	l := r.sourceLine(number)
 	if b := r.doc.BlockAt(number); b >= 0 {
 		block := &r.doc.Blocks[b]
 		if block.Kind == mdparse.KCode && number > block.Start && number < block.End {
@@ -82,13 +92,13 @@ func (r *renderer) diff(hunks []review.Hunk) []unit {
 					break
 				}
 			}
-			out = append(out, r.diffUnit(at, at, []span{{r.doc.Lines[at-1], plain}}))
+			out = append(out, r.diffUnit(at, at, []span{{r.sourceLine(at), plain}}))
 		}
 	}
 	for i, h := range hunks {
 		same(h.Start, i > 0, true)
 		var ps []span
-		for _, op := range review.WordDiff(strings.Join(h.Old, "\n"), strings.Join(h.New, "\n")) {
+		for _, op := range review.WordDiff(joinExpanded(h.Old), joinExpanded(h.New)) {
 			st := r.base()
 			switch op.Kind {
 			case review.Added:
@@ -100,7 +110,7 @@ func (r *renderer) diff(hunks []review.Hunk) []unit {
 			if op.Kind == review.Removed && !h.DeletionOnly() && strings.Trim(text, " ") == "" {
 				continue
 			}
-			if op.Kind == review.Removed && !h.DeletionOnly() && text == strings.Join(h.Old, "\n") {
+			if op.Kind == review.Removed && !h.DeletionOnly() && text == joinExpanded(h.Old) {
 				text += "\n"
 			}
 			ps = append(ps, span{text, st})

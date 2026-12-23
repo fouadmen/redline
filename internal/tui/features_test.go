@@ -268,3 +268,16 @@ func TestFormulas(t *testing.T) {
 		check(t, m, "formulas")
 	}
 }
+
+func TestTabsInSourceAndCode(t *testing.T) {
+	m := open(t, "```go\nfunc f() {\n\treturn\n}\n```\n")
+	screenHas(t, m, "    return")
+	press(m, "v")
+	screenHas(t, m, "3      return")
+	screenLacks(t, m, "\ufffd")
+	writeFile(t, m.path, "```go\nfunc f() {\n\treturn 1\n}\n```\n")
+	m.docMod = m.docMod.Add(-1)
+	m.refresh()
+	press(m, "v", "D")
+	screenLacks(t, m, "\ufffd")
+}

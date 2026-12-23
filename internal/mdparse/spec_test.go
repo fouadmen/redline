@@ -317,7 +317,7 @@ func TestSpec(t *testing.T) {
 	for _, file := range []string{"commonmark", "gfm"} {
 		for _, c := range specCases(t, "testdata/"+file+".json") {
 			name := fmt.Sprintf("%s %d", file, c.N)
-			got, want := canon(asHTML(parseBlocks(c.MD, false))), canon(expandTabs(c.HTML))
+			got, want := canon(asHTML(parseBlocks(c.MD, false))), canon(ExpandTabs(c.HTML))
 			if strings.Contains(c.HTML, "<pre>") {
 				squeeze := func(s string) string { return reGap.ReplaceAllString(s, " ") }
 				if strings.Contains(c.MD, "\t") {
