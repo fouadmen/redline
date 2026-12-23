@@ -261,6 +261,20 @@ func (m *model) markChangesAndComments() {
 
 const mostItemsKeptDrawn = 512
 
+func (m *model) linesAt(index int) func(row int) line {
+	it := &m.items[index]
+	if it.long == nil {
+		lines := m.linesOf(index)
+		return func(row int) line { return lines[row] }
+	}
+	return func(row int) line {
+		if row < it.rows {
+			return m.lineOfListing(it, row)
+		}
+		return m.warnings[int(it.unitIndex)][row-it.rows]
+	}
+}
+
 func (m *model) linesOf(index int) []line {
 	it := &m.items[index]
 	if it.prepared != nil && it.warningRows == 0 {

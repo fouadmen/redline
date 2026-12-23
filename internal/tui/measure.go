@@ -22,6 +22,7 @@ type unit struct {
 	art        bool
 	centered   bool
 	table      *tableShape
+	long       *longListing
 	prepared   *preparedLines
 }
 
@@ -115,6 +116,9 @@ func (r *renderer) measure(units []unit, index int, capital bool) []unit {
 	case look == lookFormula:
 		lines := r.drawFormula(b, room)
 		u.rows, u.w = len(lines), max(widest(lines), room.prose)+room.indent
+	case look == lookCode && len(b.Code) > linesInLongListing:
+		u.long = r.newLongListing(b, room)
+		u.rows, u.w = u.long.card.rows, u.long.card.w+room.indent
 	case look == lookCode:
 		card := r.cardSize(b, room)
 		u.rows, u.w = card.rows, card.w+room.indent

@@ -199,9 +199,9 @@ func (m *model) paintBody(h int) {
 		if it.side {
 			edge, end = x, m.margin-2
 		}
-		lines := m.linesOf(i)
-		for y := from; y < min(to, y0+len(lines)); y++ {
-			s.put(x, y, lines[y-y0], m.w-2)
+		lineAt := m.linesAt(i)
+		for y := from; y < to; y++ {
+			s.put(x, y, lineAt(y-y0), m.w-2)
 		}
 		if i >= lo && i <= hi {
 			if i > lo && it.gap > 0 && m.selectionAnchor != noSelection {

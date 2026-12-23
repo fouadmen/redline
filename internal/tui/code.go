@@ -192,6 +192,10 @@ func (r *renderer) cardSize(b *mdparse.Block, room innerRoom) card {
 }
 
 func (r *renderer) sizeOf(l *listing, room innerRoom) card {
+	return r.sizeOfEach(l, room, func(int, int) {})
+}
+
+func (r *renderer) sizeOfEach(l *listing, room innerRoom, startsAt func(index, row int)) card {
 	longest := 0
 	for _, code := range l.lines {
 		longest = max(longest, width(clean(code)))
@@ -200,7 +204,8 @@ func (r *renderer) sizeOf(l *listing, room innerRoom) card {
 	c.w = min(max(room.prose, longest+cardPadding+c.gutter), max(room.wide, room.prose))
 	c.first = c.w - cardPadding - c.gutter
 	c.others = c.first - 2
-	for _, code := range l.lines {
+	for i, code := range l.lines {
+		startsAt(i, c.rows)
 		c.rows++
 		if code = clean(code); width(code) > c.first {
 			c.rows += countRows(code, c.rowRoom) - 1
@@ -226,11 +231,20 @@ func (c card) rowRoom(row int) int {
 func (r *renderer) drawCode(b *mdparse.Block, room innerRoom) []line {
 	l := readListing(b)
 	c := r.sizeOf(&l, room)
-	var body []line
-	for i, spans := range highlight(l.lines, l.lang, r.t) {
-		bg := r.lineBackground(l.marks[i])
+	body := r.drawCodeLines(&l, c, highlight(l.lines, l.lang, r.t), 0)
+	if len(body) == 0 {
+		body = []line{r.inCard(line{}, c.w)}
+	}
+	return slices.Concat(r.cardTop(&l, c.w), body, r.cardBottom(c.w))
+}
+
+func (r *renderer) drawCodeLines(l *listing, c card, highlighted [][]span, firstIndex int) []line {
+	rows := make([]line, 0, len(highlighted))
+	for i, spans := range highlighted {
+		index := firstIndex + i
+		bg := r.lineBackground(l.marks[index])
 		for row, code := range r.wrapper().wrap(spans, c.rowRoom) {
-			whole := r.drawGutter(&l, c.gutter, i, row)
+			whole := r.drawGutter(l, c.gutter, index, row)
 			if row > 0 {
 				whole.add("↳ ", style{fg: r.t.faint})
 			}
@@ -238,13 +252,10 @@ func (r *renderer) drawCode(b *mdparse.Block, room innerRoom) []line {
 			if bg != 0 {
 				whole = whole.over(bg, c.w-cardPadding)
 			}
-			body = append(body, whole)
+			rows = append(rows, r.inCard(whole, c.w))
 		}
 	}
-	if len(body) == 0 {
-		body = []line{{}}
-	}
-	return r.drawCard(body, c.w, l.label())
+	return rows
 }
 
 func (r *renderer) lineBackground(mark lineMark) color {
@@ -302,41 +313,41 @@ func (r *renderer) drawGutter(l *listing, w, index, row int) line {
 	return out
 }
 
-func (r *renderer) drawCard(body []line, w int, label string) []line {
+func (r *renderer) cardTop(l *listing, w int) []line {
 	t := r.t
+	label := l.label()
 	if t.plain {
-		return r.drawPlainCard(body, label)
+		if label == "" {
+			return nil
+		}
+		return []line{text("╭ "+label, style{fg: t.muted})}
 	}
-	edge, inside := style{fg: t.panel}, style{bg: t.panel}
-	var top line
-	if label = cut(label, max(w-6, 1)); label != "" && w > 10 {
-		top.add(strings.Repeat("▄", w-width(label)-3), edge)
-		top.add(" "+label+" ", style{fg: t.muted})
-		top.add("▄", edge)
-	} else {
-		top.add(strings.Repeat("▄", w), edge)
+	edge := style{fg: t.panel}
+	if label = cut(label, max(w-6, 1)); label == "" || w <= 10 {
+		return []line{text(strings.Repeat("▄", w), edge)}
 	}
-	out := make([]line, 0, len(body)+2)
-	out = append(out, top)
-	for _, l := range body {
-		whole := text("  ", inside)
-		whole.append(l.over(t.panel, w-cardPadding))
-		whole.add("  ", inside)
-		out = append(out, whole)
-	}
-	return append(out, text(strings.Repeat("▀", w), edge))
+	top := text(strings.Repeat("▄", w-width(label)-3), edge)
+	top.add(" "+label+" ", style{fg: t.muted})
+	top.add("▄", edge)
+	return []line{top}
 }
 
-func (r *renderer) drawPlainCard(body []line, label string) []line {
-	edge := style{fg: r.t.muted}
-	out := make([]line, 0, len(body)+1)
-	if label != "" {
-		out = append(out, text("╭ "+label, edge))
+func (r *renderer) cardBottom(w int) []line {
+	if r.t.plain {
+		return nil
 	}
-	for _, l := range body {
-		whole := text("│ ", edge)
-		whole.append(l)
-		out = append(out, whole)
+	return []line{text(strings.Repeat("▀", w), style{fg: r.t.panel})}
+}
+
+func (r *renderer) inCard(content line, w int) line {
+	if r.t.plain {
+		whole := text("│ ", style{fg: r.t.muted})
+		whole.append(content)
+		return whole
 	}
-	return out
+	inside := style{bg: r.t.panel}
+	whole := text("  ", inside)
+	whole.append(content.over(r.t.panel, w-cardPadding))
+	whole.add("  ", inside)
+	return whole
 }

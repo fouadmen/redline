@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -280,4 +282,45 @@ func TestTabsInSourceAndCode(t *testing.T) {
 	m.refresh()
 	press(m, "v", "D")
 	screenLacks(t, m, "\ufffd")
+}
+
+func TestLongListingDrawsInParts(t *testing.T) {
+	var code strings.Builder
+	for i := range 3 * linesInLongListing {
+		switch i % 700 {
+		case 10:
+			code.WriteString("/* a comment that goes on\n")
+		case 300:
+			code.WriteString("until here */ let x = 1\n")
+		case 400:
+			code.WriteString("let text = \"" + strings.Repeat("long ", 40) + "\"\n")
+		default:
+			fmt.Fprintf(&code, "const n%d = %d\n", i, i)
+		}
+	}
+	m := open(t, "> ```js {5} title=\"big.js\"\n> "+strings.ReplaceAll(strings.TrimSpace(code.String()), "\n", "\n> ")+"\n> ```\n")
+	for _, theme := range []string{"Lapis", "Terminal"} {
+		m.look.Theme = theme
+		m.useTheme()
+		it := &m.items[0]
+		if it.long == nil {
+			t.Fatal("expected a long listing")
+		}
+		whole := m.newRenderer().draw(it.unit)
+		if len(whole) != it.rows {
+			t.Fatalf("%s draws %d rows but measures %d", theme, len(whole), it.rows)
+		}
+		press(m, "G")
+		view(m)
+		work(m)
+		lineAt := m.linesAt(0)
+		for row, want := range whole {
+			if got := lineAt(row); !slices.Equal(got.spans, want.spans) {
+				t.Fatalf("%s: row %d is %q, want %q", theme, row, got.String(), want.String())
+			}
+		}
+		if kept := len(it.long.drawnParts); kept > mostPartsKept {
+			t.Fatalf("%d parts stay in memory", kept)
+		}
+	}
 }
