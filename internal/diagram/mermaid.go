@@ -43,6 +43,8 @@ func Mermaid(src string, maxW int) (c *Canvas, err error) {
 		g, err = parseClass(lines[1:])
 	case "sequenceDiagram":
 		return drawSequence(lines[1:], maxW)
+	case "gitGraph":
+		return drawGitGraph(src, maxW)
 	case "pie":
 		return drawPie(lines, maxW)
 	case "mindmap":

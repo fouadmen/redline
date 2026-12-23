@@ -200,6 +200,9 @@ func FuzzMermaid(f *testing.F) {
 	} {
 		f.Add(s, 60)
 	}
+	for _, s := range graphSeeds {
+		f.Add(s, 60)
+	}
 	f.Fuzz(func(t *testing.T, s string, w int) {
 		if len(s) > 2000 || w < 1 || w > 300 {
 			return

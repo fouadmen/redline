@@ -127,3 +127,16 @@ func features(t *testing.T, draw drawer, cases []feature) {
 		})
 	}
 }
+
+func benchmark(b *testing.B, draw drawer, src string) {
+	b.Helper()
+	b.ReportAllocs()
+	if _, err := draw(src, 100); err != nil {
+		b.Fatal(err)
+	}
+	for b.Loop() {
+		if _, err := draw(src, 100); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
