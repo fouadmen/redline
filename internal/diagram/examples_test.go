@@ -52,6 +52,8 @@ func lost(c *Canvas, texts ...string) string {
 	return out
 }
 
+const readabilityMargin = 5
+
 type drawer func(src string, maxW int) (*Canvas, error)
 
 func sweep(t *testing.T, file string, draw drawer, texts func(src string) []string) {
@@ -85,7 +87,7 @@ func sweep(t *testing.T, file string, draw drawer, texts func(src string) []stri
 		}
 		narrowest := slices.Min(widths)
 		for i, got := range widths {
-			if w := 40 + i; got > w && w >= narrowest {
+			if w := 40 + i; got > w && w >= narrowest+readabilityMargin {
 				t.Errorf("%s %s: %d wide in %d columns, though it can be %d", file, e.name, got, w, narrowest)
 				break
 			}

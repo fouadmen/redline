@@ -38,6 +38,7 @@ type node struct {
 	classes     []string
 	fg, bg      uint32
 	borderColor uint32
+	prose       []row
 	hue         int8
 	content     nodeContent
 
@@ -337,6 +338,9 @@ func (l *layout) measure() {
 			n.lines = nil
 			w, h = 3, 1
 		case n.shape == table:
+			if n.prose != nil {
+				n.rows = wrapRows(n.prose, max(l.wrap, 16))
+			}
 			w, h = tableSize(n)
 		default:
 			n.lines = wrapText(n.label, l.wrap)
@@ -413,6 +417,27 @@ func (l *layout) labelLinesFacingEnds(e *edge) []string {
 	return stackEnds(e.toText, middle, e.fromText)
 }
 
+func wrapRows(prose []row, w int) []row {
+	keys := 0
+	for _, r := range prose {
+		keys = max(keys, width(r.lead))
+	}
+	if keys > 0 {
+		w = max(w-keys-2, 14)
+	}
+	var out []row
+	for _, r := range prose {
+		for i, text := range wrapName(r.text, w, w) {
+			lead := r.lead
+			if i > 0 {
+				lead = ""
+			}
+			out = append(out, row{lead: lead, text: text, rule: r.rule})
+		}
+	}
+	return out
+}
+
 func tableSize(n *node) (w, h int) {
 	a, b, c := tableColumns(n)
 	w = a + b + c
@@ -422,11 +447,15 @@ func tableSize(n *node) (w, h int) {
 	if c > 0 {
 		w += 2
 	}
-	w = max(w, width(n.label)) + 4
-	if len(n.rows) == 0 {
-		return w, 3
+	titles := strings.Count(n.label, "\n") + 1
+	for title := range strings.SplitSeq(n.label, "\n") {
+		w = max(w, width(title))
 	}
-	return w, len(n.rows) + 4
+	w += 4
+	if len(n.rows) == 0 {
+		return w, titles + 2
+	}
+	return w, len(n.rows) + titles + 3
 }
 
 func tableColumns(n *node) (a, b, c int) {

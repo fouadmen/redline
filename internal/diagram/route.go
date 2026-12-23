@@ -3,6 +3,7 @@ package diagram
 import (
 	"cmp"
 	"slices"
+	"strings"
 )
 
 type gap struct {
@@ -652,8 +653,15 @@ func (c *Canvas) lines(n *node, x0, x1, y int) {
 }
 
 func (c *Canvas) table(n *node, x0, y0, x1 int) {
-	title := cut(n.label, x1-x0-1)
-	c.text(x0+(x1-x0+1-width(title))/2, y0+1, title, Strong, n.hue)
+	titles := strings.Split(n.label, "\n")
+	for k, title := range titles {
+		title = cut(title, x1-x0-1)
+		role := Strong
+		if k+1 < len(titles) {
+			role = Muted
+		}
+		c.text(x0+(x1-x0+1-width(title))/2, y0+1+k, title, role, n.hue)
+	}
 	a, b, _ := tableColumns(n)
 	rule := func(y int) {
 		c.put(x0, y, "├", Border, n.hue)
@@ -662,11 +670,12 @@ func (c *Canvas) table(n *node, x0, y0, x1 int) {
 			c.put(x, y, "─", Border, n.hue)
 		}
 	}
+	body := y0 + 1 + len(titles)
 	if len(n.rows) > 0 {
-		rule(y0 + 2)
+		rule(body)
 	}
 	for k, r := range n.rows {
-		y := y0 + 3 + k
+		y := body + 1 + k
 		if r.rule {
 			rule(y)
 			continue

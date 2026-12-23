@@ -41,6 +41,8 @@ func Mermaid(src string, maxW int) (c *Canvas, err error) {
 		g, err = parseER(lines[1:])
 	case "classDiagram", "classDiagram-v2":
 		g, err = parseClass(lines[1:])
+	case "requirementDiagram":
+		g, err = parseRequirements(lines[1:])
 	case "sequenceDiagram":
 		return drawSequence(lines[1:], maxW)
 	case "block", "block-beta":
