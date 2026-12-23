@@ -118,25 +118,26 @@ func Lint(path string, d *mdparse.Doc) []Finding {
 	for _, b := range d.Blocks {
 		switch b.Kind {
 		case mdparse.KHeading:
-			if b.Level == 1 {
+			here := int(b.Level)
+			if here == 1 {
 				if h1 > 0 {
 					add(b.Start, "second top-level heading, the first is on line %d", h1)
 				} else {
 					h1 = b.Start
 				}
 			}
-			if level > 0 && b.Level > level+1 {
-				add(b.Start, "heading jumps from level %d to %d", level, b.Level)
+			if level > 0 && here > level+1 {
+				add(b.Start, "heading jumps from level %d to %d", level, here)
 			}
-			level = b.Level
-			trail = append(trail[:min(b.Level-1, len(trail))], b.Text)
+			level = here
+			trail = append(trail[:min(here-1, len(trail))], b.Text)
 			key := strings.Join(trail, "\n")
 			if first, dup := seen[key]; dup {
 				add(b.Start, "same heading as line %d", first)
 			} else {
 				seen[key] = b.Start
 			}
-		case mdparse.KCode:
+		case mdparse.KCode, mdparse.KModule, mdparse.KExpr:
 			if b.Unclosed {
 				add(b.Start, "code fence is never closed")
 			}
@@ -153,17 +154,22 @@ func Lint(path string, d *mdparse.Doc) []Finding {
 			}
 		}
 
-		if b.Kind != mdparse.KFrontMatter && b.Kind != mdparse.KHTML {
+		if b.Kind != mdparse.KFrontMatter && b.Kind != mdparse.KHTML && b.Kind != mdparse.KHidden && b.Kind != mdparse.KMath {
 			for k, l := range d.Source(b) {
-				if m := reTodo.FindString(mdparse.PlainText(stripCode(l), d.Refs)); m != "" {
-					add(b.Start+k, "%s left in the text", m)
+				if mayHoldTodo(l) {
+					if m := reTodo.FindString(mdparse.PlainText(stripCode(l), d.Refs)); m != "" {
+						add(b.Start+k, "%s left in the text", m)
+					}
 				}
-				if reNoAlt.MatchString(stripCode(l)) {
+				if strings.Contains(l, "![") && reNoAlt.MatchString(stripCode(l)) {
 					add(b.Start+k, "image without alt text")
 				}
 			}
 		}
 		for _, text := range append([]string{b.Text}, cells(b)...) {
+			if strings.IndexByte(text, '<') < 0 {
+				continue
+			}
 			for _, sp := range mdparse.ParseInline(text, d.Refs) {
 				if sp.Style&mdparse.SHTML == 0 {
 					continue
@@ -191,7 +197,7 @@ func Lint(path string, d *mdparse.Doc) []Finding {
 				}
 				if td = docs[t.Path]; td == nil {
 					src, _ := os.ReadFile(t.Path)
-					td = mdparse.Parse(string(src))
+					td = mdparse.ParseFile(t.Path, string(src))
 					docs[t.Path] = td
 				}
 			}
@@ -202,6 +208,10 @@ func Lint(path string, d *mdparse.Doc) []Finding {
 	}
 	slices.SortStableFunc(out, func(a, b Finding) int { return a.Line - b.Line })
 	return slices.Compact(out)
+}
+
+func mayHoldTodo(l string) bool {
+	return strings.Contains(l, "TODO") || strings.Contains(l, "FIXME") || strings.Contains(l, "TBD") || strings.Contains(l, "XXX")
 }
 
 func pipeHint(extra bool) string {

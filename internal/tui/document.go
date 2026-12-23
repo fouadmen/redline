@@ -53,7 +53,7 @@ func (m *model) previewFile(path string, line int) error {
 		}
 	}
 	m.path, m.view, m.query, m.docMod, m.asked = path, viewRead, "", docMod, false
-	m.items, m.cur, m.top, m.from = nil, 0, 0, 0
+	m.items, m.units, m.folds, m.cur, m.top, m.from = nil, nil, nil, 0, 0, 0
 	m.lint = nil
 	if line == 0 && len(rev.Read) == 0 && m.previewLargeDocument(string(src), rev) {
 		return nil
@@ -94,21 +94,28 @@ func (m *model) previewLargeDocument(src string, rev *review.Review) bool {
 	if strings.Count(src[cut:], "\n") < 2*previewLines {
 		return false
 	}
-	m.src, m.doc, m.rev = src[:cut], mdparse.Parse(src[:cut]), &review.Review{Path: rev.Path}
+	m.src, m.doc, m.rev = src[:cut], mdparse.ParseFile(rev.Path, src[:cut]), &review.Review{Path: rev.Path}
 	m.pictures = nil
 	m.hash, m.hunks, m.sections = "", nil, sections(m.doc)
 	m.partial = true
+	path := m.path
 	m.readProgress()
 	m.layout()
 	m.from = float64(m.top)
 	m.report()
+	whole := m.newRenderer()
+	whole.query = ""
+	view, plain := m.view, m.t.plain
 	m.jobs = append(m.jobs, func() after {
-		doc := mdparse.Parse(src)
+		doc := mdparse.ParseFile(path, src)
+		whole.doc = doc
+		units := whole.units()
 		return func(m *model) cmd {
 			if !m.partial || m.path != rev.Path {
 				return nil
 			}
-			m.parsed = doc
+			m.parsed, m.units = doc, units
+			m.measured = measureKey{doc: doc, view: view, room: whole.room, wide: whole.wide, plain: plain}
 			m.try(m.take(src, rev))
 			m.report()
 			return nil
@@ -135,7 +142,7 @@ func (m *model) take(src string, rev *review.Review) error {
 	var err error
 	doc := m.parsed
 	if m.parsed = nil; doc == nil {
-		doc = mdparse.Parse(src)
+		doc = mdparse.ParseFile(m.path, src)
 	}
 	m.partial = false
 	if rev.Sync(doc) {
@@ -153,6 +160,7 @@ func (m *model) take(src string, rev *review.Review) error {
 	path := m.path
 	m.jobs = append(m.jobs, func() after {
 		lint := review.Lint(path, doc)
+		releaseSpareMemory()
 		return func(m *model) cmd {
 			if m.doc == doc && !slices.Equal(m.lint, lint) {
 				m.lint = lint

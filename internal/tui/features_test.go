@@ -1,0 +1,159 @@
+package tui
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func screenHas(t *testing.T, m *model, wanted ...string) {
+	t.Helper()
+	screen := view(m)
+	for _, w := range wanted {
+		if !strings.Contains(screen, w) {
+			t.Fatalf("missing %q on the screen:\n%s", w, screen)
+		}
+	}
+}
+
+func screenLacks(t *testing.T, m *model, unwanted ...string) {
+	t.Helper()
+	screen := view(m)
+	for _, w := range unwanted {
+		if strings.Contains(screen, w) {
+			t.Fatalf("unexpected %q on the screen:\n%s", w, screen)
+		}
+	}
+}
+
+func TestDetailsOpenAndClose(t *testing.T) {
+	m := open(t, "<details>\n<summary>More</summary>\n\nsecret text\n\n</details>\n\nafter\n")
+	screenHas(t, m, "▸ More", "after")
+	screenLacks(t, m, "secret")
+	press(m, "enter")
+	screenHas(t, m, "▾ More", "│ secret text")
+	press(m, "enter")
+	screenLacks(t, m, "secret")
+}
+
+func TestSectionsFold(t *testing.T) {
+	m := open(t, "# Top\n\nintro\n\n## One\n\nfirst\n\n### Deep\n\ndeeper\n\n## Two\n\nsecond\n")
+	press(m, "]", "enter")
+	screenLacks(t, m, "first", "deeper")
+	screenHas(t, m, "One", "Two", "second")
+	press(m, "enter", "Z")
+	screenLacks(t, m, "first", "second")
+	screenHas(t, m, "intro")
+	press(m, "Z")
+	screenHas(t, m, "first", "deeper", "second")
+}
+
+func TestSearchOpensFolds(t *testing.T) {
+	m := open(t, "# A\n\nword\n\n<details>\n<summary>More</summary>\n\nhidden word\n\n</details>\n\n## B\n\nword\n")
+	press(m, "/", "word", "enter")
+	screenHas(t, m, "/word 1 of 3")
+	press(m, "n")
+	screenHas(t, m, "hidden word", "/word 2 of 3")
+	press(m, "n", "n")
+	screenHas(t, m, "/word 1 of 3", "Back around to the first match")
+	press(m, "N")
+	screenHas(t, m, "/word 3 of 3")
+}
+
+func TestFootnotes(t *testing.T) {
+	m := open(t, "A claim[^why] and[^more].\n\n"+strings.Repeat("filler\n\n", 40)+"[^why]: Because of *this*.\n\n[^more]: More.\n")
+	screenHas(t, m, "claim¹ and²")
+	press(m, "p")
+	screenHas(t, m, "Note why: Because of this.")
+	press(m, "enter")
+	screenHas(t, m, "Note why", "Because of this.")
+	press(m, "enter")
+	if m.text(m.selected()) != "[^why]: Because of *this*." {
+		t.Fatalf("at %q", m.text(m.selected()))
+	}
+	press(m, "esc")
+	if m.current().start != 1 {
+		t.Fatal("esc should return to the text")
+	}
+}
+
+func TestPeekShowsAnotherFile(t *testing.T) {
+	m := open(t, "See [other](other.md#b).\n")
+	press(m, "p")
+	screenHas(t, m, "other file")
+	if press(m, "esc"); m.glance != nil || filepath.Base(m.path) != "doc.md" {
+		t.Fatal("peeking must not leave the page")
+	}
+	press(m, "p", "enter")
+	if filepath.Base(m.path) != "other.md" {
+		t.Fatal("enter should go there")
+	}
+}
+
+func TestWikiLink(t *testing.T) {
+	m := open(t, "See [[Other#B]].\n")
+	t.Chdir(filepath.Dir(m.path))
+	c := m.follow("wiki:Other#B")
+	if after := c(); after != nil {
+		after(m)
+	}
+	if filepath.Base(m.path) != "other.md" {
+		t.Fatalf("at %s: %s", m.path, m.msg)
+	}
+	c = m.follow("wiki:Nowhere")
+	if after := c(); after != nil {
+		after(m)
+	}
+	if !strings.Contains(m.msg, "no page called Nowhere") {
+		t.Fatal(m.msg)
+	}
+}
+
+func TestListingLooks(t *testing.T) {
+	m := open(t, "```js title=\"app.js\" {2} showLineNumbers\none\ntwo\nthree // [!code ++]\n```\n")
+	screenHas(t, m, "app.js", "1 one", "▎2 two", "+3 three")
+	screenLacks(t, m, "[!code", "```")
+	if got := m.selectedForClipboard(); got != "one\ntwo\nthree // [!code ++]" {
+		t.Fatalf("copied %q", got)
+	}
+}
+
+func TestCSVIsATable(t *testing.T) {
+	m := open(t, "```csv\nname,role\nAda,\"Engineer, first\"\n```\n")
+	screenHas(t, m, "name  role", "Ada   Engineer, first")
+	press(m, "j")
+	if m.current().start != 3 {
+		t.Fatalf("the row is on line %d", m.current().start)
+	}
+}
+
+func TestComponentsInMDX(t *testing.T) {
+	m := open(t, "x")
+	path := filepath.Join(filepath.Dir(m.path), "page.mdx")
+	writeFile(t, path, "import {Tabs} from 'x'\n\nexport const n = 3\n\n<Tabs>\n  <TabItem label=\"npm\">\n    Use **npm**.\n  </TabItem>\n</Tabs>\n\nThere are {n}. {/* hidden */}\n\n<Chart data={[1]} />\n")
+	if err := m.open(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	screenHas(t, m, "▸ 1 import", "▪ npm", "│ Use npm.", "There are 3.", "‹Chart› data={[1]}")
+	screenLacks(t, m, "hidden", "TabItem", "from 'x'")
+	press(m, "g", "enter")
+	screenHas(t, m, "▾ 1 import", "import {Tabs} from 'x'")
+}
+
+func TestEveryWidthAndTheme(t *testing.T) {
+	src := "<div align=\"center\">\n\n# Title\n\n</div>\n\n> [!TIP]\n> - a\n>   ```sh\n>   " + strings.Repeat("long ", 30) + "\n>   ```\n\nTerm\n: meaning\n\n[^1]: note\n\n```csv\na,b\n1,2\n```\n\n[TOC]\n\n<table><tr><td>x</td><td>" + strings.Repeat("wide ", 30) + "</td></tr></table>\n\nx[^1] <kbd>K</kbd> ==m==\n"
+	m := open(t, src)
+	for _, theme := range themes {
+		m.look.Theme = theme.name
+		m.useTheme()
+		for w := 24; w < 180; w += 7 {
+			m.resize(w, 30)
+			check(t, m, theme.name)
+			for i := range m.items {
+				if drawn, measured := len(m.linesOf(i)), m.items[i].height(); drawn != measured {
+					t.Fatalf("%s at %d: line %d draws %d rows but measures %d", theme.name, w, m.items[i].start, drawn, measured)
+				}
+			}
+		}
+	}
+}

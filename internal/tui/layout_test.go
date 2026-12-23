@@ -74,7 +74,7 @@ func TestWideBlocksUseBothGutters(t *testing.T) {
 			if left < 3 || right < 3 || (off < -1 || off > 1) && left != 3 && right != 3 {
 				t.Fatalf("margins %d and %d, %d off the prose center", left, right, off)
 			}
-			if it.diagram != "" {
+			if it.drawing {
 				drawings++
 				if it.art {
 					m.selectItem(i, true)
@@ -170,7 +170,7 @@ func BenchmarkFirst(b *testing.B) {
 	m.doc = mdparse.Parse(src)
 	m.rev = &review.Review{}
 	for b.Loop() {
-		m.cache = newCache()
+		m.units = nil
 		m.layout()
 	}
 }

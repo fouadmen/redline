@@ -14,11 +14,15 @@ func render(src string, w int) (*renderer, []unit, string) {
 	r := &renderer{doc: mdparse.Parse(src), t: themes[len(themes)-1], room: w, wide: w}
 	us := r.units()
 	var out []string
+	above := noBlock
 	for _, u := range us {
-		for range u.gap {
-			out = append(out, "")
+		if above != noBlock && above != u.block {
+			for range gapBetween(&r.doc.Blocks[above], &r.doc.Blocks[u.block]) {
+				out = append(out, "")
+			}
 		}
-		for _, l := range u.lines {
+		above = u.block
+		for _, l := range r.draw(&u) {
 			out = append(out, strings.ReplaceAll(l.String(), string(inlineCodePadding), ""))
 		}
 	}
@@ -62,7 +66,7 @@ func TestRenderKeepsEverything(t *testing.T) {
 		for _, w := range []int{40, 83, 160} {
 			r, us, _ := render(string(src), w)
 			for _, u := range us {
-				for _, l := range u.lines {
+				for _, l := range r.draw(&u) {
 					if l.w > w || l.w != width(l.String()) {
 						t.Fatalf("%s:%d at %d is %d wide, says %d: %q", f, u.start, w, width(l.String()), l.w, l.String())
 					}
@@ -75,7 +79,7 @@ func TestRenderKeepsEverything(t *testing.T) {
 				for _, u := range us {
 					if u.block == i {
 						got := ""
-						for _, l := range u.lines {
+						for _, l := range r.draw(&u) {
 							got += l.String()
 						}
 						got = squash(got)
@@ -88,7 +92,7 @@ func TestRenderKeepsEverything(t *testing.T) {
 			for name, us := range map[string][]unit{"source": r.source(), "diff": r.diff(review.Hunks(nil, r.doc.Lines))} {
 				var all string
 				for _, u := range us {
-					for _, l := range u.lines {
+					for _, l := range r.draw(&u) {
 						if l.w > w {
 							t.Fatalf("%s %s:%d is too wide", name, f, u.start)
 						}

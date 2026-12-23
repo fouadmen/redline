@@ -8,36 +8,49 @@ import (
 	"redline/internal/mdparse"
 )
 
-var drawn = []string{"", "text", "txt", "ascii", "plain", "plaintext", "diagram", "art"}
+var languagesOfDrawings = []string{"", "text", "txt", "ascii", "plain", "plaintext", "diagram", "art"}
 
-func (r *renderer) drawing(b mdparse.Block, wide int) ([]line, string, bool, bool) {
-	src := strings.Join(b.Code, "\n")
-	lang := strings.ToLower(b.Lang)
-	if r.query != "" && strings.Contains(strings.ToLower(src), r.query) {
-		return nil, "", false, false
-	}
-	if lang == "mermaid" {
-		c, err := diagram.Mermaid(src, wide)
-		if err != nil {
-			lines := r.code(b.Code, "mermaid", r.room, wide, r.wrapper())
-			return append(lines, r.wrapper().wrap([]span{{"This diagram is shown as text: " + clean(err.Error()), style{fg: r.t.note, attr: italic}}}, fixed(wide))...), "", false, true
-		}
-		return r.canvas(c, wide), src, false, true
-	}
-	if slices.Contains(drawn, lang) {
-		code := make([]string, len(b.Code))
-		for i, l := range b.Code {
-			code[i] = clean(l)
-		}
-		if c, ok := diagram.ASCII(code); ok {
-			return r.canvas(c, wide), src, true, true
-		}
-	}
-	return nil, "", false, false
+func isMermaid(b *mdparse.Block) bool { return strings.EqualFold(b.Lang, "mermaid") }
+
+func isDrawing(b *mdparse.Block) bool {
+	return b.Kind == mdparse.KCode && (isMermaid(b) || slices.Contains(languagesOfDrawings, strings.ToLower(b.Lang)) && hasLineArt(b.Code))
 }
 
-func boxed(ls []line, indent int) bool {
-	return indent == 0 && slices.ContainsFunc(ls, func(l line) bool {
+func hasLineArt(code []string) bool {
+	return slices.ContainsFunc(code, func(l string) bool {
+		return strings.Contains(l, "--") || strings.Contains(l, "==") || strings.Contains(l, "\xe2\x94") || strings.Contains(l, "\xe2\x95")
+	})
+}
+
+func (r *renderer) drawDrawing(b *mdparse.Block, wide int) (lines []line, isDrawn bool) {
+	asCode := func() []line {
+		indent := r.wide - wide
+		return r.drawCode(b, innerRoom{indent, max(r.room-indent, minRoom), wide})
+	}
+	if isMermaid(b) {
+		c, err := diagram.Mermaid(strings.Join(b.Code, "\n"), wide)
+		if err == nil {
+			return r.canvas(c, wide), true
+		}
+		why := span{"This diagram is shown as text: " + clean(err.Error()), style{fg: r.t.note, attr: italic}}
+		return append(asCode(), r.wrap([]span{why}, wide)...), false
+	}
+	if c, ok := diagram.ASCII(cleanLines(b.Code)); ok {
+		return r.canvas(c, wide), true
+	}
+	return asCode(), false
+}
+
+func cleanLines(lines []string) []string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		out[i] = clean(l)
+	}
+	return out
+}
+
+func hasBoxes(lines []line) bool {
+	return slices.ContainsFunc(lines, func(l line) bool {
 		return slices.ContainsFunc(l.spans, func(s span) bool { return s.st.bg != 0 || strings.ContainsAny(s.text, "╮┐") })
 	})
 }

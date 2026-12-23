@@ -1,14 +1,9 @@
 package tui
 
 import (
-	"fmt"
-	"hash/maphash"
-	"regexp"
-	"runtime"
 	"slices"
+	"strconv"
 	"strings"
-	"sync"
-	"sync/atomic"
 
 	"redline/internal/mdparse"
 )
@@ -22,186 +17,152 @@ const (
 
 func proseWidth(pane int) int { return min(minProse+max(pane-80, 0)/4, maxProse) }
 
-type unit struct {
-	start, end int
-	block      int
-	lines      []line
-	w          int
-	plain      string
-	links      []mdparse.Link
-	gap        int
-	diagram    string
-	art        bool
-	centered   bool
-}
-
 type renderer struct {
-	doc   *mdparse.Doc
-	t     *theme
-	room  int
-	wide  int
-	query string
-	links *linkTable
-	cache *cache
+	doc    *mdparse.Doc
+	t      *theme
+	room   int
+	wide   int
+	query  string
+	links  *linkTable
+	folds  folds
+	asText map[int]bool
 }
 
-type linkTable struct {
-	mu   sync.Mutex
-	at   map[string]uint16
-	urls []string
+type innerRoom struct {
+	indent, prose, wide int
 }
 
-func (l *linkTable) id(url string) uint16 {
-	if l == nil {
-		return 0
+type blockLook uint8
+
+const (
+	lookOther blockLook = iota
+	lookText
+	lookCode
+	lookDrawing
+)
+
+func (r *renderer) lookOf(b *mdparse.Block) blockLook {
+	switch b.Kind {
+	case mdparse.KParagraph, mdparse.KListItem:
+		return lookText
+	case mdparse.KFrontMatter, mdparse.KMath, mdparse.KHTML:
+		return lookCode
+	case mdparse.KExpr:
+		if b.Label == "" {
+			return lookCode
+		}
+	case mdparse.KCode:
+		if isDrawing(b) && !r.showsAsText(b) {
+			return lookDrawing
+		}
+		return lookCode
 	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if i, ok := l.at[url]; ok {
-		return i
-	}
-	if l.at == nil {
-		l.at, l.urls = map[string]uint16{}, []string{""}
-	}
-	if len(l.urls) > 60000 {
-		return 0
-	}
-	l.at[url] = uint16(len(l.urls))
-	l.urls = append(l.urls, url)
-	return l.at[url]
+	return lookOther
 }
 
-func (l *linkTable) url(i uint16) string {
-	if l == nil {
-		return ""
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if int(i) < len(l.urls) {
-		return l.urls[i]
-	}
-	return ""
-}
-
-type cache struct {
-	seed maphash.Seed
-	m    map[uint64][]unit
-}
-
-func newCache() *cache { return &cache{seed: maphash.MakeSeed(), m: map[uint64][]unit{}} }
-
-func (r *renderer) key(b mdparse.Block, plain bool, refs uint64) uint64 {
-	var h maphash.Hash
-	h.SetSeed(r.cache.seed)
-	_, _ = fmt.Fprint(&h, r.t.name, r.room, r.wide, b.Kind, plain, "|")
-	for _, c := range b.Path {
-		_, _ = fmt.Fprint(&h, c.Quote, c.Marker, c.Task, c.First)
-	}
-	for _, l := range r.doc.Source(b) {
-		h.WriteString(l)
-		h.WriteByte('\n')
-	}
-	if r.query != "" {
-		h.WriteString("?" + r.query)
-	}
-	if strings.Contains(b.Text, "]") || b.Kind == mdparse.KTable {
-		_, _ = fmt.Fprint(&h, refs)
-	}
-	return h.Sum64()
-}
-
-func (r *renderer) units() []unit {
-	if r.cache == nil {
-		r.cache = newCache()
-	}
-	bs := r.doc.Blocks
-	out := make([][]unit, len(bs))
-	capital := r.capital()
-	keys := make([]uint64, len(bs))
-	var todo []int
-	var refs maphash.Hash
-	refs.SetSeed(r.cache.seed)
-	for _, b := range bs {
-		if b.Kind == mdparse.KRefDef {
-			refs.WriteString(b.Label)
-			refs.WriteByte(0)
-			refs.WriteString(b.URL)
-			refs.WriteByte(0)
+func (r *renderer) showsAsText(b *mdparse.Block) bool {
+	for i := range r.asText {
+		if &r.doc.Blocks[i] == b {
+			return true
 		}
 	}
-	refKey := refs.Sum64()
-	for i, b := range bs {
-		keys[i] = r.key(b, i == capital, refKey)
-		if us, ok := r.cache.m[keys[i]]; ok {
-			out[i] = us
+	return false
+}
+
+func (r *renderer) roomInside(b *mdparse.Block) innerRoom {
+	indent := r.prefix(b, false).w
+	return innerRoom{indent, max(r.room-indent, minRoom), max(r.wide-indent, minRoom)}
+}
+
+func (r *renderer) draw(u *unit) []line {
+	switch {
+	case u.prepared != nil:
+		return u.prepared.lines
+	case u.table != nil:
+		return r.drawRow(u)
+	case u.block == noBlock:
+		return r.drawSourceLine(u.start)
+	}
+	b := &r.doc.Blocks[u.block]
+	if b.Kind == mdparse.KModule && u.row == moduleBody {
+		beside := r.prefix(b, false)
+		return behind(beside, beside, r.drawCode(b, r.roomInside(b)))
+	}
+	return r.drawBlock(b, u.capital)
+}
+
+func (r *renderer) drawBlock(b *mdparse.Block, capital bool) []line {
+	room := r.roomInside(b)
+	lines := r.drawInside(b, room, capital)
+	if b.Center {
+		lines = centered(lines, room.prose)
+	}
+	return behind(r.prefix(b, true), r.prefix(b, false), lines)
+}
+
+func behind(first, rest line, lines []line) []line {
+	if first.w == 0 {
+		return lines
+	}
+	for i, l := range lines {
+		start := rest
+		if i == 0 {
+			start = first
+		}
+		whole := line{spans: slices.Clone(start.spans), w: start.w}
+		whole.append(l)
+		lines[i] = whole
+	}
+	return lines
+}
+
+func centered(lines []line, room int) []line {
+	for i, l := range lines {
+		whole := text(strings.Repeat(" ", max((room-l.w)/2, 0)), style{})
+		whole.append(l)
+		lines[i] = whole
+	}
+	return lines
+}
+
+func (r *renderer) drawInside(b *mdparse.Block, room innerRoom, capital bool) []line {
+	t := r.t
+	switch r.lookOf(b) {
+	case lookDrawing:
+		lines, _ := r.drawDrawing(b, room.wide)
+		return lines
+	case lookCode:
+		return r.drawCode(b, room)
+	case lookText:
+		if spans := r.textSpans(b); !capital {
+			return r.wrap(spans, room.prose)
 		} else {
-			todo = append(todo, i)
+			return r.drawWithInitial(spans, room.prose)
 		}
 	}
-	work := func(i int) { out[i] = r.block(bs[i], i == capital) }
-	if len(todo) < 12 {
-		for _, i := range todo {
-			work(i)
-		}
-	} else {
-		var next atomic.Int64
-		var wg sync.WaitGroup
-		for range min(runtime.GOMAXPROCS(0), 12) {
-			wg.Go(func() {
-				for {
-					k := int(next.Add(1)) - 1
-					if k >= len(todo) {
-						return
-					}
-					work(todo[k])
-				}
-			})
-		}
-		wg.Wait()
+	switch b.Kind {
+	case mdparse.KHeading:
+		return r.drawHeading(b, room.prose)
+	case mdparse.KRule:
+		return []line{r.drawRule(room.prose)}
+	case mdparse.KRefDef:
+		return r.wrap([]span{{"[" + b.Label + "]: " + b.URL, style{fg: t.note}}}, room.prose)
+	case mdparse.KOpen:
+		return r.wrap(r.titleSpans(b), room.prose)
+	case mdparse.KTerm:
+		return r.wrap(r.inline(b.Text, style{fg: t.bright, attr: bold}), room.prose)
+	case mdparse.KModule:
+		return r.wrap([]span{{r.moduleSummary(b), style{fg: t.note}}}, room.prose)
+	case mdparse.KExpr:
+		return r.drawComponent(b, room.prose)
+	case mdparse.KContents:
+		return r.drawContents(room.prose)
 	}
-	fresh := make(map[uint64][]unit, len(bs))
-	total := 0
-	for i, us := range out {
-		fresh[keys[i]] = us
-		total += len(us)
-	}
-	r.cache.m = fresh
-
-	all := make([]unit, 0, total)
-	for i, us := range out {
-		at := len(all)
-		for _, u := range us {
-			u.start, u.end, u.block = u.start+bs[i].Start, u.end+bs[i].Start, i
-			all = append(all, u)
-		}
-		if i > 0 {
-			b, prev := bs[i], bs[i-1]
-			g := &all[at].gap
-			if b.Start > prev.End+1 || len(b.Path) == 0 || len(prev.Path) == 0 || b.Kind != mdparse.KListItem {
-				*g = 1
-			}
-			if b.Kind == mdparse.KHeading && b.Level <= 2 {
-				*g = 2
-			}
-		}
-	}
-	return all
+	return []line{{}}
 }
 
-func (r *renderer) capital() int {
-	if r.t.plain || r.room < 50 {
-		return -1
-	}
-	for i, b := range r.doc.Blocks {
-		if b.Kind != mdparse.KParagraph || len(b.Path) > 0 || len(b.Text) < r.room*5/2 {
-			continue
-		}
-		if c := b.Text[0]; letter(c) {
-			return i
-		}
-		return -1
-	}
-	return -1
+func (r *renderer) wrap(spans []span, room int) []line {
+	return r.wrapper().wrap(spans, fixed(room))
 }
 
 func (r *renderer) base() style { return style{fg: r.t.text} }
@@ -216,200 +177,148 @@ func (r *renderer) wrapper() *wrapper {
 	}}
 }
 
-func fixed(w int) func(int) int { return func(int) int { return w } }
+func (r *renderer) textSpans(b *mdparse.Block) []span {
+	st := r.base()
+	if b.Task == mdparse.TaskDone {
+		st.fg = r.t.muted
+	}
+	return r.inline(b.Text, st)
+}
 
 func (r *renderer) inline(s string, base style) []span {
-	t := r.t
-	var out []span
-	for _, sp := range mdparse.ParseInline(s, r.doc.Refs) {
-		st, text := base, clean(sp.Text)
-		is := func(s mdparse.Style) bool { return sp.Style&s != 0 }
-		if is(mdparse.SBold) {
-			st = st.with(bold)
-			if st.fg == t.text {
-				st.fg = t.bright
-			}
-		}
-		if is(mdparse.SItalic) {
-			st = st.with(italic)
-		}
-		if is(mdparse.SStrike) {
-			st = st.with(strike).in(t.muted)
-		}
-		if is(mdparse.SLink) {
-			st = st.in(t.link).with(under)
-			st.line = t.link.mix(t.ground, 0.6)
-		}
-		if sp.URL != "" {
-			st.link = r.links.id(sp.URL)
-		}
-		switch {
-		case is(mdparse.SBreak):
-			out = append(out, span{"\n", base})
-			continue
-		case is(mdparse.SCode):
-			if st.fg = t.code; is(mdparse.SLink) {
-				st.fg = t.link
-			}
-			if !t.plain {
-				st.bg, st.attr = t.chip, st.attr&^under
-				text = string(inlineCodePadding) + text + string(inlineCodePadding)
-			}
-		case is(mdparse.SImage):
-			st, text = st.in(t.violet), "▣ "+text
-		case is(mdparse.SHTML), is(mdparse.SFootnote):
-			st = st.in(t.muted)
-		}
-		out = append(out, span{text, st})
+	parsed := mdparse.ParseInline(s, r.doc.Refs)
+	out := make([]span, 0, len(parsed))
+	for _, sp := range parsed {
+		out = append(out, r.inlineSpan(sp, base))
 	}
 	return out
 }
 
-func (r *renderer) prefix(path []mdparse.Cont, bar color) (first, rest line) {
+func (r *renderer) inlineSpan(sp mdparse.Span, base style) span {
 	t := r.t
-	depth := 0
-	for _, c := range path {
-		if c.Quote {
-			first.add("▍ ", style{fg: bar})
-			rest.add("▍ ", style{fg: bar})
-			continue
-		}
-		m, st := []string{"•", "◦", "▪"}[depth%3], style{fg: t.gold}
-		depth++
-		switch {
-		case c.Task == 2:
-			m, st.fg = "✓", t.green
-		case c.Task == 1:
-			m, st.fg = "○", t.amber
-		case len(c.Marker) > 1:
-			m = c.Marker
-		}
-		blank := strings.Repeat(" ", width(m)+1)
-		if c.First {
-			first.add(m, st)
-			first.add(" ", style{})
-		} else {
-			first.add(blank, style{})
-		}
-		rest.add(blank, style{})
+	is := func(s mdparse.Style) bool { return sp.Style&s != 0 }
+	if is(mdparse.SBreak) {
+		return span{"\n", base}
 	}
-	return first, rest
+	st, text := base, clean(sp.Text)
+	if is(mdparse.SBold) {
+		if st = st.with(bold); st.fg == t.text {
+			st.fg = t.bright
+		}
+	}
+	if is(mdparse.SItalic) {
+		st = st.with(italic)
+	}
+	if is(mdparse.SUnder) {
+		st = st.with(under)
+	}
+	if is(mdparse.SStrike) {
+		st = st.with(strike).in(t.muted)
+	}
+	if is(mdparse.SSmall) {
+		st.fg = t.muted
+	}
+	if is(mdparse.SMark) {
+		st = r.marked(st)
+	}
+	if is(mdparse.SLink) {
+		st = st.in(t.link).with(under)
+		st.line = t.link.mix(t.ground, 0.6)
+	}
+	if sp.URL != "" {
+		st.link = r.links.id(sp.URL)
+	}
+	switch {
+	case is(mdparse.SImage):
+		return span{"▣ " + imageName(text), st.in(t.violet)}
+	case is(mdparse.SMath):
+		return r.mathSpan(text, st)
+	case is(mdparse.SFootnote):
+		return span{r.noteMark(sp), st.in(t.link)}
+	case is(mdparse.SKey):
+		return r.keycap(text, st)
+	case is(mdparse.SCode):
+		if st.fg = t.code; is(mdparse.SLink) {
+			st.fg = t.link
+		}
+		return r.chip(text, st)
+	case is(mdparse.SHTML), is(mdparse.SExpr):
+		return span{text, st.in(t.muted)}
+	case is(mdparse.SSup):
+		return span{raised(text), st}
+	case is(mdparse.SSub):
+		return span{lowered(text), st}
+	}
+	return span{text, st}
 }
 
-var reAlert = regexp.MustCompile(`^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*`)
-
-func (r *renderer) alert(kind string) (string, color) {
-	t := r.t
-	switch kind {
-	case "TIP":
-		return "✦ Tip", t.green
-	case "IMPORTANT":
-		return "◆ Important", t.violet
-	case "WARNING":
-		return "▲ Warning", t.amber
-	case "CAUTION":
-		return "■ Caution", t.red
+func imageName(alt string) string {
+	if alt == "" {
+		return "image"
 	}
-	return "● Note", t.link
+	return alt
 }
 
-func (r *renderer) block(b mdparse.Block, capital bool) []unit {
-	t := r.t
-	bar := t.violet.mix(t.ground, 0.25)
-	text := b.Text
-	title := ""
-	if m := reAlert.FindStringSubmatch(text); m != nil && slices.ContainsFunc(b.Path, func(c mdparse.Cont) bool { return c.Quote }) {
-		title, bar = r.alert(m[1])
-		text = text[len(m[0]):]
+func (r *renderer) marked(st style) style {
+	if r.t.plain {
+		return st.with(reverse)
 	}
-	first, rest := r.prefix(b.Path, bar)
-	room := max(r.room-rest.w, minRoom)
-	wide := max(r.wide-rest.w, minRoom)
-	w := r.wrapper()
-	u := unit{end: b.End - b.Start}
-	var lines []line
-	switch b.Kind {
-	case mdparse.KTable:
-		return r.table(b, first, rest, wide)
-	case mdparse.KHeading:
-		lines = r.heading(b, text, room, w)
-	case mdparse.KCode:
-		if ls, src, art, ok := r.drawing(b, wide); ok {
-			lines, u.diagram, u.art = ls, src, art
-			u.centered = src != "" && boxed(ls, rest.w)
-			for _, l := range b.Code {
-				w.plain.WriteString(strings.ToLower(l) + "\n")
-			}
-			break
-		}
-		lines = r.code(b.Code, b.Lang, room, wide, w)
-	case mdparse.KFrontMatter:
-		lines = r.code(b.Code, "yaml", room, wide, w)
-	case mdparse.KHTML:
-		for _, l := range b.Code {
-			lines = append(lines, w.wrap([]span{{l, style{fg: t.note}}}, fixed(room))...)
-		}
-	case mdparse.KRule:
-		var l line
-		side := min(room/2-3, 12)
-		l.add(strings.Repeat(" ", max((room-side*2-5)/2, 0)), style{})
-		l.append(blend(strings.Repeat("─", max(side, 1)), t.ground, t.gold, style{}))
-		l.add("  ◆  ", style{fg: t.gold})
-		l.append(blend(strings.Repeat("─", max(side, 1)), t.gold, t.ground, style{}))
-		lines = []line{l}
-	case mdparse.KRefDef:
-		lines = w.wrap([]span{{"[" + b.Label + "]: " + b.URL, style{fg: t.note}}}, fixed(room))
-	default:
-		st := r.base()
-		if b.Task == 2 {
-			st.fg = t.muted
-		}
-		var ps []span
-		if title != "" {
-			ps = append(ps, span{title + "\n", style{fg: bar, attr: bold}})
-		}
-		ps = append(ps, r.inline(text, st)...)
-		if capital && len(ps) > 0 && ps[0].text != "" && letter(ps[0].text[0]) {
-			lines = r.initialed(ps, room, w)
-		} else {
-			lines = w.wrap(ps, fixed(room))
-		}
-	}
-	for k, l := range lines {
-		head := rest
-		if k == 0 {
-			head = first
-		}
-		if head.w > 0 {
-			full := line{spans: slices.Clone(head.spans), w: head.w}
-			full.append(l)
-			lines[k] = full
-		}
-		u.w = max(u.w, lines[k].w)
-	}
-	u.lines, u.plain, u.links = lines, w.plain.String(), r.doc.BlockLinks(b)
-	return []unit{u}
+	return st.in(r.t.bright).on(r.t.ground.mix(r.t.gold, 0.3))
 }
 
-func (r *renderer) initialed(ps []span, room int, w *wrapper) []line {
-	c := ps[0].text[0]
-	whole := ps[0].text
-	ps[0].text = whole[1:]
+func (r *renderer) chip(text string, st style) span {
+	if r.t.plain {
+		return span{text, st}
+	}
+	st.bg, st.attr = r.t.chip, st.attr&^under
+	return span{string(inlineCodePadding) + text + string(inlineCodePadding), st}
+}
+
+func (r *renderer) keycap(text string, st style) span {
+	if r.t.plain {
+		return span{"[" + text + "]", st.with(bold)}
+	}
+	return r.chip(text, st.in(r.t.bright).with(bold))
+}
+
+func (r *renderer) noteMark(sp mdparse.Span) string {
+	label := strings.TrimPrefix(sp.URL, mdparse.NoteURL)
+	return r.noteNumber(label)
+}
+
+func (r *renderer) noteNumber(label string) string {
+	if n := r.doc.Refs.Notes[label].Num; n > 0 {
+		return raised(strconv.Itoa(n))
+	}
+	return "*"
+}
+
+func (r *renderer) drawRule(room int) line {
+	t := r.t
+	side := max(min(room/2-3, 12), 1)
+	half := strings.Repeat("─", side)
+	l := text(strings.Repeat(" ", max((room-side*2-5)/2, 0)), style{})
+	l.append(blend(half, t.ground, t.gold, style{}))
+	l.add("  ◆  ", style{fg: t.gold})
+	l.append(blend(half, t.gold, t.ground, style{}))
+	return l
+}
+
+func (r *renderer) drawWithInitial(spans []span, room int) []line {
 	const indent = initialWidth + 2
-	lines := w.wrap(ps, func(i int) int {
-		if i < 3 {
+	whole := spans[0].text
+	spans[0].text = whole[1:]
+	lines := r.wrapper().wrap(spans, func(row int) int {
+		if row < initialHeight {
 			return room - indent
 		}
 		return room
 	})
-	if len(lines) < 3 {
-		ps[0].text = whole
-		return w.wrap(ps, fixed(room))
+	if len(lines) < initialHeight {
+		spans[0].text = whole
+		return r.wrap(spans, room)
 	}
-	w.plain.WriteString(strings.ToLower(whole))
-	big := initial(c, r.t.leaf, r.t.gold)
-	for i := range 3 {
-		l := big[i]
+	for i, l := range initial(whole[0], r.t.leaf, r.t.gold) {
 		l.add("  ", style{})
 		l.append(lines[i])
 		lines[i] = l
@@ -417,104 +326,112 @@ func (r *renderer) initialed(ps []span, room int, w *wrapper) []line {
 	return lines
 }
 
-func (r *renderer) heading(b mdparse.Block, text string, room int, w *wrapper) []line {
+func (r *renderer) drawHeading(b *mdparse.Block, room int) []line {
 	t := r.t
-	switch b.Level {
-	case 1, 2:
-		plain := mdparse.PlainText(text, r.doc.Refs)
-		ps, linked := []span{{plain, style{fg: t.gold, attr: bold}}}, len(r.doc.BlockLinks(b)) > 0
-		if linked {
-			ps = r.inline(text, ps[0].st)
+	if b.Level > 2 {
+		st := style{fg: t.muted, attr: bold}
+		switch b.Level {
+		case 3:
+			st.fg = t.gold.mix(t.leaf, 0.8)
+		case 4:
+			st.fg = t.bright
 		}
-		lines := w.wrap(ps, fixed(room))
-		if !linked && r.query == "" || !linked && !strings.Contains(strings.ToLower(plain), r.query) {
-			for i, l := range lines {
-				from, to := t.gold, t.leaf
-				if b.Level == 2 {
-					to = t.gold.mix(t.leaf, 0.35)
-				}
-				lines[i] = blend(l.String(), from, to, style{attr: bold})
-			}
-		}
-		rule, n := "━", room
-		from := t.gold.mix(t.ground, 0.2)
-		if b.Level == 2 {
-			rule, from = "─", t.gold.mix(t.ground, 0.55)
-		}
-		return append(lines, blend(strings.Repeat(rule, n), from, t.ground, style{}))
-	case 3:
-		return w.wrap(r.inline(text, style{fg: t.gold.mix(t.leaf, 0.8), attr: bold}), fixed(room))
-	case 4:
-		return w.wrap(r.inline(text, style{fg: t.bright, attr: bold}), fixed(room))
+		return r.wrap(r.inline(b.Text, st), room)
 	}
-	return w.wrap(r.inline(text, style{fg: t.muted, attr: bold}), fixed(room))
-}
-
-func (r *renderer) card(body []line, w int, label string) []line {
-	t := r.t
-	if t.plain {
-		out := make([]line, 0, len(body)+1)
-		if label != "" {
-			out = append(out, text("╭ "+label, style{fg: t.muted}))
-		}
-		for _, l := range body {
-			var full line
-			full.add("│ ", style{fg: t.muted})
-			full.append(l)
-			out = append(out, full)
-		}
-		return out
-	}
-	edge := style{fg: t.panel}
-	on := style{bg: t.panel}
-	var top line
-	if label = cut(label, max(w-6, 1)); label != "" && w > 10 {
-		top.add(strings.Repeat("▄", w-width(label)-3), edge)
-		top.add(" "+label+" ", style{fg: t.muted})
-		top.add("▄", edge)
+	st := style{fg: t.gold, attr: bold}
+	plain := mdparse.PlainText(b.Text, r.doc.Refs)
+	hasQuery := r.query != "" && strings.Contains(strings.ToLower(plain), r.query)
+	var lines []line
+	if hasQuery || strings.Contains(b.Text, "](") || strings.Contains(b.Text, "<img") {
+		lines = r.wrap(r.inline(b.Text, st), room)
 	} else {
-		top.add(strings.Repeat("▄", w), edge)
-	}
-	out := []line{top}
-	for _, l := range body {
-		full := line{spans: make([]span, 0, len(l.spans)+2)}
-		full.add("  ", on)
-		for _, s := range l.spans {
-			if s.st.bg == 0 {
-				s.st.bg = t.panel
-			}
-			full.add(s.text, s.st)
+		end := t.leaf
+		if b.Level == 2 {
+			end = t.gold.mix(t.leaf, 0.35)
 		}
-		full.add(strings.Repeat(" ", max(w-full.w, 0)), on)
-		out = append(out, full)
+		for _, l := range r.wrap([]span{{plain, st}}, room) {
+			lines = append(lines, blend(l.String(), t.gold, end, style{attr: bold}))
+		}
 	}
-	return append(out, text(strings.Repeat("▀", w), edge))
+	rule, from := "━", t.gold.mix(t.ground, 0.2)
+	if b.Level == 2 {
+		rule, from = "─", t.gold.mix(t.ground, 0.55)
+	}
+	return append(lines, blend(strings.Repeat(rule, room), from, t.ground, style{}))
 }
 
-func (r *renderer) code(code []string, lang string, room, wide int, w *wrapper) []line {
-	long := 0
-	for _, l := range code {
-		long = max(long, width(clean(l)))
+func (r *renderer) drawComponent(b *mdparse.Block, room int) []line {
+	source := strings.Join(strings.Fields(strings.Join(b.Code, " ")), " ")
+	properties := strings.TrimSuffix(strings.TrimPrefix(source, "<"+b.Label), "/>")
+	return r.wrap([]span{
+		{"‹" + clean(b.Label) + "›", style{fg: r.t.violet, attr: bold}},
+		{" " + strings.TrimSpace(clean(properties)), style{fg: r.t.note}},
+	}, room)
+}
+
+func (r *renderer) drawContents(room int) []line {
+	var lines []line
+	for _, i := range r.doc.Headings() {
+		h := &r.doc.Blocks[i]
+		st := style{fg: r.t.link, link: r.links.id("#" + h.Slug)}
+		indent := strings.Repeat("  ", max(int(h.Level)-1, 0))
+		l := text(indent, style{})
+		l.add(cut(mdparse.PlainText(h.Text, r.doc.Refs), max(room-l.w, 1)), st)
+		lines = append(lines, l)
 	}
-	total := min(max(room, long+4), max(wide, room))
-	var body []line
-	for _, ps := range highlight(code, lang, r.t) {
-		for i, l := range w.wrap(ps, func(i int) int {
-			if i > 0 {
-				return total - 6
-			}
-			return total - 4
-		}) {
-			if i > 0 {
-				full := text("↳ ", style{fg: r.t.faint})
-				full.append(l)
-				l = full
-			}
-			body = append(body, l)
+	if len(lines) == 0 {
+		return []line{{}}
+	}
+	return lines
+}
+
+func (r *renderer) moduleSummary(b *mdparse.Block) string {
+	imports, exports := 0, 0
+	for _, l := range b.Code {
+		if strings.HasPrefix(l, "import ") {
+			imports++
+		} else if strings.HasPrefix(l, "export ") {
+			exports++
 		}
 	}
-	if len(code) == 0 {
-		body = []line{{}}
+	var parts []string
+	if imports > 0 {
+		parts = append(parts, count(imports, "import"))
 	}
-	return r.card(body, total, clean(lang))
+	if exports > 0 {
+		parts = append(parts, count(exports, "export"))
+	}
+	return strings.Join(parts, ", ")
+}
+
+const (
+	raisedDigits  = "⁰¹²³⁴⁵⁶⁷⁸⁹"
+	loweredDigits = "₀₁₂₃₄₅₆₇₈₉"
+)
+
+var (
+	raisedOthers  = map[rune]rune{'+': '⁺', '-': '⁻', '=': '⁼', '(': '⁽', ')': '⁾', 'n': 'ⁿ', 'i': 'ⁱ', 't': 'ᵗ', 'h': 'ʰ', 's': 'ˢ', 'd': 'ᵈ', 'r': 'ʳ', 'x': 'ˣ', 'y': 'ʸ', 'e': 'ᵉ', 'a': 'ᵃ', 'o': 'ᵒ', 'm': 'ᵐ', 'k': 'ᵏ', 'c': 'ᶜ', 'T': 'ᵀ', 'M': 'ᴹ'}
+	loweredOthers = map[rune]rune{'+': '₊', '-': '₋', '=': '₌', '(': '₍', ')': '₎', 'n': 'ₙ', 'i': 'ᵢ', 'x': 'ₓ', 'a': 'ₐ', 'e': 'ₑ', 'o': 'ₒ', 'm': 'ₘ', 'k': 'ₖ', 't': 'ₜ', 's': 'ₛ', 'j': 'ⱼ', 'r': 'ᵣ', 'p': 'ₚ', 'l': 'ₗ', 'h': 'ₕ', 'u': 'ᵤ', 'v': 'ᵥ'}
+)
+
+func raised(s string) string  { return shifted(s, raisedDigits, raisedOthers, "^") }
+func lowered(s string) string { return shifted(s, loweredDigits, loweredOthers, "_") }
+
+func shifted(s, digits string, others map[rune]rune, mark string) string {
+	digitRunes := []rune(digits)
+	out := make([]rune, 0, len(s))
+	for _, c := range s {
+		switch moved, ok := others[c]; {
+		case c >= '0' && c <= '9':
+			out = append(out, digitRunes[c-'0'])
+		case ok:
+			out = append(out, moved)
+		default:
+			if len(s) == 1 {
+				return mark + s
+			}
+			return mark + "(" + s + ")"
+		}
+	}
+	return string(out)
 }

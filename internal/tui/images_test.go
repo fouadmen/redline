@@ -46,7 +46,7 @@ func TestPictures(t *testing.T) {
 		for w := 24; w < 200; w++ {
 			m.resize(w, 24)
 			view(m)
-			if len(m.scr.pictures) == 0 || m.items[1].off <= m.items[0].off+m.items[0].imageRows {
+			if len(m.scr.pictures) == 0 || m.items[1].off <= m.items[0].off+int(m.items[0].imageRows) {
 				t.Fatalf("missing or overlapping picture at %d", w)
 			}
 			for _, p := range m.scr.pictures {

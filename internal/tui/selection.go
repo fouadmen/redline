@@ -1,6 +1,11 @@
 package tui
 
-import "strings"
+import (
+	"slices"
+	"strings"
+
+	"redline/internal/mdparse"
+)
 
 func (m *model) find(old *item) int {
 	at := 0
@@ -37,7 +42,7 @@ func (m *model) clamp() {
 
 func (m *model) show(i int) {
 	it, h := m.items[i], m.bodyHeight()
-	if bottom := it.off + len(it.lines); bottom > m.top+h {
+	if bottom := it.bottom(); bottom > m.top+h {
 		m.top = bottom - h
 	}
 	m.top = min(m.top, max(it.off-1, 0))
@@ -55,7 +60,7 @@ func (m *model) selectItem(i int, jump bool) {
 
 func (m *model) step(dir int) {
 	it, h := m.current(), m.bodyHeight()
-	bottom := it.off + len(it.lines)
+	bottom := it.bottom()
 	if dir > 0 && it.off <= m.top+h && bottom > m.top+h {
 		m.top = min(m.top+max(h/2, 1), bottom-h)
 		m.clamp()
@@ -73,7 +78,7 @@ func (m *model) scroll(rows int) {
 	m.top += rows
 	m.clamp()
 	h := m.bodyHeight()
-	for m.cur < len(m.items)-1 && m.items[m.cur].off+len(m.items[m.cur].lines) <= m.top {
+	for m.cur < len(m.items)-1 && m.items[m.cur].bottom() <= m.top {
 		m.cur++
 	}
 	for m.cur > 0 && m.items[m.cur].off >= m.top+h {
@@ -98,13 +103,23 @@ func (m *model) jump(dir int, what string, match func(*item) bool) {
 }
 
 func (m *model) gotoLine(line int) {
-	at := 0
-	for i, it := range m.items {
-		if it.comment == nil && it.start <= line {
-			at = i
-		}
+	unitIndex := m.lastUnitAt(line)
+	m.unfoldAround(m.units[unitIndex].block)
+	at, _ := slices.BinarySearchFunc(m.items, unitIndex+1, func(it item, n int) int { return int(it.unitIndex) - n })
+	for at--; at > 0 && m.items[at].comment != nil; {
+		at--
 	}
 	m.selectItem(at, true)
+}
+
+func (m *model) selectedForClipboard() string {
+	it := m.current()
+	if m.selectionAnchor == noSelection && it.block != noBlock && m.view == viewRead {
+		if b := &m.doc.Blocks[it.block]; b.Kind == mdparse.KCode && b.End-b.Start > len(b.Code) {
+			return m.text(b.Start+1, b.Start+len(b.Code))
+		}
+	}
+	return m.text(m.selected())
 }
 
 func (m *model) selectedItems() (int, int) {

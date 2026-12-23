@@ -92,3 +92,11 @@ func writeFile(t testing.TB, path, src string) {
 		t.Fatal(err)
 	}
 }
+
+func drawnText(r *renderer, u *unit) string {
+	var words []string
+	for _, l := range r.draw(u) {
+		words = append(words, l.String())
+	}
+	return strings.Join(words, "\n")
+}

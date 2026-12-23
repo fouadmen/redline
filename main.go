@@ -184,7 +184,7 @@ func load(file string) (*review.Review, *mdparse.Doc, string, error) {
 	if err != nil {
 		return nil, nil, "", err
 	}
-	d := mdparse.Parse(string(src))
+	d := mdparse.ParseFile(file, string(src))
 	r.Sync(d)
 	return r, d, string(src), nil
 }
@@ -379,7 +379,7 @@ func open(args []string) error {
 		if err != nil {
 			return err
 		}
-		_, err = io.WriteString(os.Stdout, tui.Render(string(src), 100))
+		_, err = io.WriteString(os.Stdout, tui.Render("", string(src), 100))
 		return err
 	}
 	if len(paths) == 0 {
@@ -415,7 +415,7 @@ func open(args []string) error {
 			if err != nil {
 				return err
 			}
-			if _, err := io.WriteString(os.Stdout, tui.Render(string(src), 100)); err != nil {
+			if _, err := io.WriteString(os.Stdout, tui.Render(f, string(src), 100)); err != nil {
 				return err
 			}
 		}

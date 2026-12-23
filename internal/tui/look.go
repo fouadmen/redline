@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"redline/internal/diagram"
 	"redline/internal/review"
@@ -141,8 +142,8 @@ type zoom struct {
 	turned int
 }
 
-func (m *model) openZoom(u unit) {
-	z := &zoom{src: u.diagram, art: u.art}
+func (m *model) openZoom(u *unit) {
+	z := &zoom{src: strings.Join(m.doc.Blocks[u.block].Code, "\n"), art: u.art}
 	if z.lay(max(m.w-2, 1)); z.c == nil {
 		return
 	}

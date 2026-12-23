@@ -7,7 +7,7 @@ func TestInline(t *testing.T) {
 		s Style
 		n string
 	}{{SBold, "b"}, {SItalic, "i"}, {SCode, "c"}, {SStrike, "s"}, {SLink, "a"}, {SImage, "img"}, {SHTML, "html"}, {SBreak, "br"}, {SFootnote, "fn"}}
-	refs := map[string]string{"ref": "r.md"}
+	refs := &Refs{Links: map[string]Ref{"ref": {URL: "r.md"}}, Notes: map[string]Note{"1": {Num: 1, Line: 1}}}
 	for _, c := range []struct{ src, want string }{
 		{"*a **b** c*", "i(a )bi(b)i( c)"},
 		{"**a *b* c** d_e_f ~~x~~", "b(a )bi(b)b( c)( d_e_f )s(x)"},
@@ -18,10 +18,10 @@ func TestInline(t *testing.T) {
 		{"[**b** t](u)", "ba(b<u>)a( t<u>)"},
 		{"`a *b* c` \\*x\\*", "c(a *b* c)( *x*)"},
 		{"[ref] [t][ref] [none]", "a(ref<r.md>)( )a(t<r.md>)( [none])"},
-		{"![alt](i.png) <br> <b>", "img(alt<i.png>)( )br()( )html(<b>)"},
+		{"![alt](i.png) <br> <b>", "img(alt<i.png>)( )br()( )"},
 		{"see https://a.b/c_(d). (https://e.f)", "(see )a(https://a.b/c_(d)<https://a.b/c_(d)>)(. ()a(https://e.f<https://e.f>)())"},
 		{"a &amp; b &copy; &nope;", "(a & b © &nope;)"},
-		{"one  \ntwo[^1]", "(one)br()(two)fn([^1])"},
+		{"one  \ntwo[^1]", "(one)br()(two)fn(1<footnote:1>)"},
 		{"*unclosed **b**", "(*unclosed )b(b)"},
 	} {
 		got := ""

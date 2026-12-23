@@ -48,7 +48,7 @@ func TestMouse(t *testing.T) {
 	for range 50 {
 		m.event(event{mouse: "down"})
 	}
-	if it := m.current(); m.top != m.total+1-m.bodyHeight() || it.off+len(it.lines) <= m.top && m.cur < len(m.items)-1 {
+	if it := m.current(); m.top != m.total+1-m.bodyHeight() || it.bottom() <= m.top && m.cur < len(m.items)-1 {
 		t.Errorf("top %d of %d, cursor at row %d", m.top, m.total, it.off)
 	}
 }

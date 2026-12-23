@@ -33,12 +33,12 @@ func TestLongFileShowsAtOnce(t *testing.T) {
 	}
 	m = start()
 	press(m, "G")
-	if it := m.current(); m.partial || !strings.Contains(it.plain, "the very end") {
-		t.Errorf("G went to %q", it.plain)
+	if it := m.current(); m.partial || !strings.Contains(m.wordsIn(it.unit), "the very end") {
+		t.Errorf("G went to %q", m.wordsIn(it.unit))
 	}
 	work(m)
-	if it := m.current(); !strings.Contains(it.plain, "the very end") {
-		t.Errorf("then moved to %q", it.plain)
+	if it := m.current(); !strings.Contains(m.wordsIn(it.unit), "the very end") {
+		t.Errorf("then moved to %q", m.wordsIn(it.unit))
 	}
 	m = start()
 	press(m, "j", "c", "?why", "enter")

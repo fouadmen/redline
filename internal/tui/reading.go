@@ -18,7 +18,7 @@ func sections(d *mdparse.Doc) []section {
 	}
 	for _, b := range d.Blocks {
 		if b.Kind == mdparse.KHeading {
-			add(section{start: b.Start, title: mdparse.PlainText(b.Text, d.Refs), level: b.Level})
+			add(section{start: b.Start, title: mdparse.PlainText(b.Text, d.Refs), level: int(b.Level)})
 		} else if len(out) == 0 && b.Kind != mdparse.KFrontMatter {
 			add(section{start: b.Start, title: "Introduction", level: 1})
 		}
@@ -96,7 +96,7 @@ func (m *model) space() {
 	bottom := 0
 	for _, it := range m.items {
 		if it.start <= s.end {
-			bottom = it.off + len(it.lines)
+			bottom = it.bottom()
 		}
 	}
 	if bottom > m.top+m.bodyHeight() {

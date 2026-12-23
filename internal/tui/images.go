@@ -155,6 +155,10 @@ func readPicture(ctx ctxpkg.Context, root *os.Root, name string, id int) *pictur
 	return &picture{id, cfg.Width, cfg.Height, out.String()}
 }
 
+func (m *model) showsPicture(block int) bool {
+	return m.pictures[block] != nil && m.view == viewRead && m.cellRatio > 0 && m.col+m.room <= m.w-2 && m.bodyHeight() > 1
+}
+
 func (m *model) reservePicture(it *item, p *picture) {
 	aspect := m.cellRatio * float64(p.height) / float64(p.width)
 	if aspect > float64(m.bodyHeight()-1) {
@@ -162,8 +166,7 @@ func (m *model) reservePicture(it *item, p *picture) {
 	}
 	cols := min(m.room, max(1, int(float64(m.bodyHeight()-1)/aspect)))
 	rows := max(1, int(math.Round(float64(cols)*aspect)))
-	it.imageCols, it.imageRows = cols, rows
-	it.lines = append(make([]line, rows), it.lines...)
+	it.imageCols, it.imageRows = int16(cols), int16(rows)
 }
 
 func (s *screen) flushPictures(b []byte, fresh bool) []byte {

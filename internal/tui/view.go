@@ -17,7 +17,8 @@ func capitalize(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
-func (m *model) card(r *renderer, wr *wrapper, c *review.Comment, w int) []line {
+func (m *model) card(r *renderer, c *review.Comment, w int) []line {
+	wr := r.wrapper()
 	t := m.t
 	w = max(w, minRoom)
 	if c.Resolved {
@@ -154,6 +155,9 @@ func (m *model) paint() {
 	if m.pick != nil {
 		m.paintPicker(h)
 	}
+	if m.glance != nil {
+		m.paintGlance(h)
+	}
 	if m.help {
 		m.paintHelp(h)
 	}
@@ -168,7 +172,8 @@ func (m *model) paintBody(h int) {
 	start, _ := slices.BinarySearch(m.maxBottomThroughItem, top+1)
 	for i := start; i < len(m.items); i++ {
 		it := &m.items[i]
-		if it.off+len(it.lines) <= top || it.off >= top+h {
+		m.paintBars(it, top, h)
+		if it.bottom() <= top || it.off >= top+h {
 			if it.off >= top+h && !it.side && it.comment == nil {
 				break
 			}
@@ -177,25 +182,26 @@ func (m *model) paintBody(h int) {
 		x := m.col + it.x
 		edge := min(x, m.col)
 		y0 := headRows + it.off - top
-		from, to := max(y0, headRows), min(y0+len(it.lines), headRows+h)
-		if rows := it.imageRows; rows > 0 && !m.help && m.pick == nil && m.treeEdge() <= x {
-			if bottom := min(to, y0+rows); bottom > from {
+		from, to := max(y0, headRows), min(y0+it.height(), headRows+h)
+		if rows := it.imageRows; rows > 0 && !m.help && m.pick == nil && m.glance == nil && m.treeEdge() <= x {
+			if bottom := min(to, y0+int(rows)); bottom > from {
 				p := m.pictures[it.block]
-				skip := (from - y0) * p.height / rows
-				height := max(1, (bottom-y0)*p.height/rows-skip)
-				s.pictures = append(s.pictures, placement{p, x + (m.room-it.imageCols)/2, from, it.imageCols, bottom - from, skip, height})
+				skip := (from - y0) * p.height / int(rows)
+				height := max(1, (bottom-y0)*p.height/int(rows)-skip)
+				s.pictures = append(s.pictures, placement{p, x + (m.room-int(it.imageCols))/2, from, int(it.imageCols), bottom - from, skip, height})
 			}
 		}
 		end := max(it.w, m.room)
 		if it.side {
 			edge, end = x, m.margin-2
 		}
-		for y := from; y < to; y++ {
-			s.put(x, y, it.lines[y-y0], m.w-2)
+		lines := m.linesOf(i)
+		for y := from; y < min(to, y0+len(lines)); y++ {
+			s.put(x, y, lines[y-y0], m.w-2)
 		}
 		if i >= lo && i <= hi {
 			if i > lo && it.gap > 0 && m.selectionAnchor != noSelection {
-				from = max(from-it.gap, headRows)
+				from = max(from-int(it.gap), headRows)
 			}
 			if !t.plain {
 				s.shade(edge-1, from, edge+end+1, to, func(st *style) {
@@ -224,6 +230,17 @@ func (m *model) paintBody(h int) {
 			}
 			s.shade(edge-3, from, edge+end+1, to, m.fade(f))
 		}
+	}
+}
+
+func (m *model) paintBars(it *item, top, h int) {
+	from, to := max(it.off-int(it.gap), top), min(it.off, top+h)
+	if from >= to || it.block == noBlock || it.blockAbove == noBlock {
+		return
+	}
+	bars := m.newRenderer().barsBetween(&m.doc.Blocks[it.blockAbove], &m.doc.Blocks[it.block])
+	for y := from; y < to; y++ {
+		m.scr.put(m.col, headRows+y-top, bars, m.w-2)
 	}
 }
 
@@ -337,7 +354,8 @@ func (m *model) paintHeader() {
 	}
 	spare = 2
 	if m.query != "" && m.search == nil {
-		chip("/"+clean(m.query), style{fg: t.link})
+		at, of := m.matchPosition()
+		chip(fmt.Sprintf("/%s %d of %d", clean(m.query), at, of), style{fg: t.link})
 	}
 	spare = 4
 	if n > 0 && read > 0 && read < n {
@@ -389,7 +407,7 @@ func (m *model) paintHeader() {
 	}
 	name := "stdin"
 	if m.path != "" {
-		name = clean(m.rel(m.path))
+		name = m.shownPath()
 	}
 	var right line
 	for drop := 6; ; drop-- {
@@ -475,6 +493,8 @@ func (m *model) paintFooter() {
 		return
 	case m.help:
 		hs = []hint{{"j k", "scroll"}, {"esc", "back"}}
+	case m.glance != nil:
+		hs = []hint{{"enter", "go there"}, {"j k", "scroll"}, {"esc", "back"}}
 	case m.pick != nil:
 		hs = []hint{{"↑↓", "move"}, {"enter", "choose"}, {"esc", "back"}}
 	case m.edit != nil:
@@ -496,10 +516,14 @@ func (m *model) paintFooter() {
 			hs = append(hs, hint{"esc", "back to " + clean(base(m.back[len(m.back)-1].path))})
 		}
 		switch {
-		case it.diagram != "":
+		case it.drawing:
 			hs = append(hs, hint{"enter", "open drawing"})
-		case len(it.links) > 0:
-			hs = append(hs, hint{"enter", "open link"})
+		case len(m.linksOf(it)) > 0:
+			hs = append(hs, hint{"enter", "open link"}, hint{"p", "peek"})
+		default:
+			if _, closed, ok := m.foldAt(it); ok {
+				hs = append(hs, hint{"enter", map[bool]string{true: "unfold", false: "fold"}[closed]})
+			}
 		}
 		hs = append(hs, hint{"+/-", "width"}, hint{"space", "read on"})
 		if m.path != "" {
@@ -515,7 +539,7 @@ func (m *model) paintFooter() {
 		hs = append(hs, hint{"S", fmt.Sprintf("send %d", n)})
 	}
 	help := line{}
-	if m.edit == nil && m.pick == nil && !m.help {
+	if m.edit == nil && m.pick == nil && m.glance == nil && !m.help {
 		help = m.hintLine([]hint{{"T", "look"}, {"?", "keys"}})
 	}
 	used := 0
@@ -637,10 +661,13 @@ var helpKeys = []struct {
 		{"o", "outline"},
 		{"t", "jump to any heading, comment, change or problem"},
 		{"/ n N", "search, next, previous match"},
+		{"enter", "on a heading or a title: fold it, or open it again"},
+		{"Z", "fold or open all sections"},
 		{"u", "mark the section unread"},
 	}},
 	{"Links and drawings", []hint{
 		{"enter", "open a link, or a drawing on the whole screen"},
+		{"p", "peek at a link or a note without leaving"},
 		{"esc", "go back. So do ← and backspace"},
 		{"→", "go forward again"},
 	}},
@@ -676,7 +703,7 @@ var helpKeys = []struct {
 		{"", "in it: enter open, h l fold, / filter"},
 		{"tab", "next file"},
 		{"e", "on the text: open the file in your editor"},
-		{"y", "copy the text under the cursor"},
+		{"y", "copy the text under the cursor, or only the code of a listing"},
 		{"q", "quit. Everything is saved"},
 	}},
 }
@@ -774,15 +801,19 @@ func (m *model) paintZoom() {
 	}
 }
 
-func Render(src string, width int) string {
+func Render(name, src string, width int) string {
 	m := &model{t: themes[0], links: linkTable{}}
-	m.doc = mdparse.Parse(src)
-	r := &renderer{doc: m.doc, t: m.t, room: min(proseWidth(width), width), wide: width, links: &m.links, cache: newCache()}
+	m.doc = mdparse.ParseFile(name, src)
+	r := &renderer{doc: m.doc, t: m.t, room: min(proseWidth(width), width), wide: width, links: &m.links}
 	sc := screen{links: &m.links}
 	var b []byte
+	above := noBlock
 	for _, u := range r.units() {
-		b = append(b, strings.Repeat("\n", u.gap)...)
-		for _, l := range u.lines {
+		if above != noBlock && above != u.block {
+			b = append(b, strings.Repeat("\n", gapBetween(&m.doc.Blocks[above], &m.doc.Blocks[u.block]))...)
+		}
+		above = u.block
+		for _, l := range r.draw(&u) {
 			var cur style
 			for _, sp := range l.spans {
 				b = sc.sgr(b, &cur, sp.st)

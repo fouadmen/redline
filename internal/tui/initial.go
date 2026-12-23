@@ -38,12 +38,12 @@ Z ####### ....##. ...##.. ..##... .##.... #######`
 	return m
 }()
 
-const initialWidth = 7
+const initialWidth, initialHeight = 7, 3
 
-func initial(c byte, from, to color) [3]line {
+func initial(c byte, from, to color) [initialHeight]line {
 	px := initials[c&^0x20]
-	var out [3]line
-	for y := range 3 {
+	var out [initialHeight]line
+	for y := range initialHeight {
 		top, low := from.mix(to, float64(y*2)/5), from.mix(to, float64(y*2+1)/5)
 		for x := range initialWidth {
 			a, b := px[y*2][x] == '#', px[y*2+1][x] == '#'

@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"strings"
 	"time"
 
@@ -28,16 +27,6 @@ const (
 	viewSource
 	viewDiff
 )
-
-type item struct {
-	unit
-	imageCols, imageRows int
-	comment              *review.Comment
-	changed              bool
-	off                  int
-	x                    int
-	side                 bool
-}
 
 type section struct {
 	start, end int
@@ -67,6 +56,7 @@ type model struct {
 	asked   bool
 
 	path                      string
+	name, nameOf              string
 	src                       string
 	hash                      string
 	doc                       *mdparse.Doc
@@ -85,10 +75,15 @@ type model struct {
 	pictures             map[int]*picture
 	look                 look
 	t                    *theme
-	cache                *cache
 	links                linkTable
 	view                 viewMode
+	units                []unit
+	measured             measureKey
+	folds                folds
+	found                []match
 	items                []item
+	drawn                map[int][]line
+	warnings             map[int][]line
 	marks                []int
 	maxBottomThroughItem []int
 	cur, selectionAnchor int
@@ -108,6 +103,7 @@ type model struct {
 	confirm *confirm
 	search  *field
 	zoom    *zoom
+	glance  *glance
 	help    bool
 	helpTop int
 
@@ -129,7 +125,7 @@ type model struct {
 }
 
 func newModel(out io.Writer, files []string, agent string, w, h int) *model {
-	m := &model{out: out, files: files, agent: agent, selectionAnchor: noSelection, cache: newCache(), look: loadLook(), t: themes[0]}
+	m := &model{out: out, files: files, agent: agent, selectionAnchor: noSelection, look: loadLook(), t: themes[0]}
 	m.scr.links = &m.links
 	m.scr.cursorX = -1
 	m.w, m.h = w, h
@@ -167,7 +163,6 @@ func Browse(root string, docs []review.DocInfo, agent string) error {
 }
 
 func (t *terminal) reviewer(files []string, agent string) *model {
-	debug.SetGCPercent(400)
 	w, h := t.size()
 	return newModel(t.out, files, agent, w, h)
 }
@@ -349,7 +344,7 @@ func (m *model) resize(w, h int) {
 	if m.tree != nil {
 		m.tree.follow(m.treeRows())
 	}
-	if it := m.current(); it != nil && (it.off >= m.top+m.bodyHeight() || it.off+len(it.lines) <= m.top) {
+	if it := m.current(); it != nil && (it.off >= m.top+m.bodyHeight() || it.bottom() <= m.top) {
 		m.show(m.cur)
 	}
 	m.from = float64(m.top)
@@ -411,6 +406,13 @@ func (m *model) report() {
 		m.status = s
 		m.writeControl(s)
 	}
+}
+
+func (m *model) shownPath() string {
+	if m.nameOf != m.path {
+		m.nameOf, m.name = m.path, clean(m.rel(m.path))
+	}
+	return m.name
 }
 
 func (m *model) rel(path string) string {

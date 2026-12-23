@@ -4,31 +4,50 @@ import (
 	"fmt"
 	"strings"
 
+	"redline/internal/mdparse"
 	"redline/internal/review"
 )
 
 func (r *renderer) source() []unit {
-	out := make([]unit, 0, len(r.doc.Lines))
-	for i, ps := range highlight(r.doc.Lines, "markdown", r.t) {
-		out = append(out, r.sourceUnit(i+1, i+1, fmt.Sprint(i+1), ps))
-	}
-	return out
+	units := make([]unit, len(r.doc.Lines))
+	const linesPerChunk = 2048
+	inParallel((len(units)+linesPerChunk-1)/linesPerChunk, func(chunk int) {
+		for i := chunk * linesPerChunk; i < min((chunk+1)*linesPerChunk, len(units)); i++ {
+			units[i] = unit{start: i + 1, end: i + 1, block: noBlock, rows: countRows(clean(r.doc.Lines[i]), fixed(r.sourceRoom())), w: r.room}
+		}
+	})
+	return units
 }
 
-func (r *renderer) sourceUnit(start, end int, label string, ps []span) unit {
-	num := len(fmt.Sprint(len(r.doc.Lines)))
-	w := r.wrapper()
-	u := unit{start: start, end: end, block: -1}
-	for k, l := range w.wrap(ps, fixed(max(r.room-num-2, minRoom))) {
-		if k > 0 {
-			label = ""
+func (r *renderer) lineNumberWidth() int { return len(fmt.Sprint(len(r.doc.Lines))) }
+func (r *renderer) sourceRoom() int      { return max(r.room-r.lineNumberWidth()-2, minRoom) }
+
+func (r *renderer) drawSourceLine(number int) []line {
+	return r.numberedLines(number, r.highlightSource(number))
+}
+
+func (r *renderer) highlightSource(number int) []span {
+	l := r.doc.Lines[number-1]
+	if b := r.doc.BlockAt(number); b >= 0 {
+		block := &r.doc.Blocks[b]
+		if block.Kind == mdparse.KCode && number > block.Start && number < block.End {
+			return []span{{l, style{fg: r.t.str}}}
 		}
-		full := text(fmt.Sprintf("%*s  ", num, label), style{fg: r.t.note})
-		full.append(l)
-		u.lines, u.w = append(u.lines, full), max(u.w, full.w)
 	}
-	u.plain = w.plain.String()
-	return u
+	return markdownLines([]string{l}, r.t)[0]
+}
+
+func (r *renderer) numberedLines(number int, ps []span) []line {
+	label := fmt.Sprintf("%*d  ", r.lineNumberWidth(), number)
+	lines := r.wrap(ps, r.sourceRoom())
+	blank := text(strings.Repeat(" ", len(label)), style{fg: r.t.note})
+	return behind(text(label, style{fg: r.t.note}), blank, lines)
+}
+
+func (r *renderer) diffUnit(start, end int, ps []span) unit {
+	words, _ := joinSpans(ps)
+	lines := r.numberedLines(start, ps)
+	return unit{start: start, end: end, block: noBlock, rows: len(lines), w: widest(lines), prepared: &preparedLines{lines, words}}
 }
 
 const context = 2
@@ -57,13 +76,13 @@ func (r *renderer) diff(hunks []review.Hunk) []unit {
 		for ; at < to; at++ {
 			if at == head && tail > head {
 				l := text(fmt.Sprintf("⋯ %d unchanged lines", tail-head), style{fg: t.note, attr: italic})
-				out = append(out, unit{start: head, end: tail - 1, block: -1, gap: 1, lines: []line{l}, w: l.w})
+				out = append(out, unit{start: head, end: tail - 1, block: noBlock, rows: 1, w: l.w, prepared: &preparedLines{lines: []line{l}}})
 				at = tail
 				if at >= to {
 					break
 				}
 			}
-			out = append(out, r.sourceUnit(at, at, fmt.Sprint(at), []span{{r.doc.Lines[at-1], plain}}))
+			out = append(out, r.diffUnit(at, at, []span{{r.doc.Lines[at-1], plain}}))
 		}
 	}
 	for i, h := range hunks {
@@ -87,7 +106,7 @@ func (r *renderer) diff(hunks []review.Hunk) []unit {
 			ps = append(ps, span{text, st})
 		}
 		n := min(max(h.Start, 1), max(total, 1))
-		out = append(out, r.sourceUnit(n, max(h.End, n), fmt.Sprint(n), ps))
+		out = append(out, r.diffUnit(n, max(h.End, n), ps))
 		at = h.End + 1
 	}
 	same(total+1, len(hunks) > 0, false)

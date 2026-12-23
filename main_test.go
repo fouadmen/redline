@@ -32,7 +32,7 @@ func TestStdin(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, err := os.ReadFile(f.Name())
-		if err != nil || string(got) != tui.Render(src, 100) {
+		if err != nil || string(got) != tui.Render("", src, 100) {
 			t.Fatalf("output %q, error %v", got, err)
 		}
 	}

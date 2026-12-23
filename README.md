@@ -62,6 +62,9 @@ Redline reloads edits while you read. Comments follow the quoted text as it move
 | `/`, `n`, `N` | Search and move between matches |
 | `o`, `[`, `]` | Open the outline or jump between headings |
 | `Enter`, `Esc` | Open a link or diagram, then go back |
+| `Enter`, `Z` | Fold a section or a details box, or fold them all |
+| `p` | Peek at a link or a footnote without leaving the page |
+| `y` | Copy the text under the cursor, or only the code of a listing |
 | `v` | Toggle Markdown source |
 | `+`, `-`, `0` | Narrow, widen, or reset the reading column |
 | `T`, `z` | Choose a theme or dim everything except the current block |
@@ -69,6 +72,17 @@ Redline reloads edits while you read. Comments follow the quoted text as it move
 | `C`, `L` | List comments or document problems |
 
 In the file tree, move with `j` and `k`, expand or collapse folders with `l` and `h`, and filter paths with `/`. Previewing a file leaves its review history untouched. Press `Enter` to open it.
+
+## What it understands
+
+- **CommonMark 0.31.2 and GitHub Flavored Markdown.** The tests run every example of both specs.
+- **Footnotes, definition lists, task lists, emoji names**, `==marked==` and `++inserted++` text, `x^2^`, `[[wiki links]]`, `[TOC]` and `{#custom-ids}`.
+- **Callouts** from GitHub, Obsidian, Docusaurus, VitePress, Quarto and MkDocs. The ones that fold do fold.
+- **HTML**: `<details>`, tables, lists, headings, centered blocks, `<kbd>`, `<sub>`, `<mark>` and more read as part of the page. Comments stay hidden. Press `v` to see them.
+- **MDX**, in `.mdx` files: callouts, tabs, steps, cards and accordions from the common documentation kits, values such as `{frontmatter.title}`, and imports folded to one line. Redline never runs the code.
+- **Listings** with titles, line numbers, marked lines and `[!code ++]` changes. CSV and TSV listings show as tables.
+
+Files of any size open at once. Redline draws only the lines on screen and keeps the rest as text.
 
 Redline renders tables, ASCII drawings, and Mermaid flowcharts, sequence diagrams, state diagrams, class diagrams, entity diagrams, pie charts, and mind maps. Other Mermaid diagrams appear as source. Open a drawing with `Enter`, pan with `h j k l`, and rotate with `r`.
 

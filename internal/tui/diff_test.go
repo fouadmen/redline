@@ -14,7 +14,7 @@ func TestDiffView(t *testing.T) {
 	r := &renderer{doc: mdparse.Parse(src), t: themes[0], room: 60, wide: 60}
 	var got []string
 	for _, u := range r.diff(review.Hunks(old, r.doc.Lines)) {
-		got = append(got, u.lines[0].String())
+		got = append(got, u.prepared.lines[0].String())
 	}
 	want := " ⋯ 5 unchanged lines| 6  f| 7  g| 8  keep one thingtwo things here| 9  z|10  new"
 	if strings.TrimSpace(strings.Join(got, "|")) != strings.TrimSpace(want) {

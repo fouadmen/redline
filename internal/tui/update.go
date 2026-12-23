@@ -59,7 +59,7 @@ func (m *model) paste(s string) {
 
 func (m *model) mouse(e event) cmd {
 	dir := map[string]int{"up": -1, "down": 1}[e.mouse]
-	if m.confirm == nil && m.zoom == nil && !m.help && m.pick == nil && m.edit == nil {
+	if m.confirm == nil && m.zoom == nil && m.glance == nil && !m.help && m.pick == nil && m.edit == nil {
 		if e.x < m.treeEdge() && e.y >= headRows && e.y < headRows+m.bodyHeight() {
 			m.treeMouse(e, dir)
 			return nil
@@ -70,6 +70,8 @@ func (m *model) mouse(e event) cmd {
 	}
 	switch {
 	case m.confirm != nil:
+	case m.glance != nil:
+		m.glance.top += 3 * dir
 	case m.zoom != nil:
 		m.zoom.y += 3 * dir
 	case m.help:
@@ -98,14 +100,17 @@ func (m *model) mouse(e event) cmd {
 		for i, it := range m.items {
 			inMargin := m.margin > 0 && e.x >= m.col+m.room+2
 			insideWideBlock := !it.side && it.w > m.room && e.x < m.col+it.x+it.w
-			if row >= it.off && row < it.off+len(it.lines) && (it.side == inMargin || insideWideBlock) {
+			if row >= it.off && row < it.bottom() && (it.side == inMargin || insideWideBlock) {
 				again := m.cur == i && m.selectionAnchor == noSelection
 				m.cur, m.selectionAnchor = i, noSelection
 				if link := m.scr.linkAt(e.x, e.y); link != "" {
 					return m.follow(link)
 				}
-				if again && it.diagram != "" {
+				if again && it.drawing {
 					return m.key("enter")
+				}
+				if again {
+					m.toggleFold(&m.items[i])
 				}
 				break
 			}
@@ -138,6 +143,8 @@ func (m *model) key(k string) cmd {
 	case (k == "+" || k == "=" || k == "-" || k == "0") && !m.help && !filtering:
 		m.changeWidth(k)
 		return nil
+	case m.glance != nil:
+		return m.glanceKey(k)
 	case m.zoom != nil:
 		m.zoomKey(k)
 		return nil
@@ -207,7 +214,7 @@ func (m *model) browseKey(k string) cmd {
 			m.say("Press / to search first.")
 			break
 		}
-		m.jump(dirOf(k == "n"), "match", m.matches)
+		m.jumpToMatch(dirOf(k == "n"))
 	case "/":
 		m.search, m.searchFrom = newField(m.query, true), m.cur
 	case "space":
@@ -241,6 +248,10 @@ func (m *model) readerAction(k string, it *item) cmd {
 		m.look.Focus = !m.look.Focus
 		m.try(m.look.save())
 		m.say("%s", map[bool]string{true: "Spotlight on. z turns it off.", false: "Spotlight off."}[m.look.Focus])
+	case "Z":
+		m.toggleAllHeadings()
+	case "p":
+		m.glanceAt(m.linksOf(it))
 	case "T":
 		m.chooseLook()
 	case "v":
@@ -267,16 +278,20 @@ func (m *model) readerAction(k string, it *item) cmd {
 			m.reply(c)
 			break
 		}
-		if it.diagram != "" {
+		if it.drawing {
 			m.openZoom(it.unit)
 			break
 		}
-		return m.openLinks(it.links)
+		links := m.linksOf(it)
+		if len(links) == 0 && m.toggleFold(it) {
+			break
+		}
+		return m.openLinks(links)
 	case "y":
 		if c := it.comment; c != nil {
 			m.copy(c.Body)
 		} else {
-			m.copy(m.text(m.selected()))
+			m.copy(m.selectedForClipboard())
 		}
 		m.say("Copied.")
 
@@ -407,8 +422,8 @@ func (m *model) searchKey(k string) cmd {
 		return nil
 	case "enter":
 		m.search = nil
-		if m.query != "" && !m.matches(m.current()) {
-			m.jump(1, "match", m.matches)
+		if m.query != "" && !m.isOnMatch() {
+			m.jumpToMatch(1)
 		}
 		return nil
 	}
@@ -425,8 +440,8 @@ func (m *model) searching() {
 	m.query = q
 	m.layout()
 	m.selectItem(m.searchFrom, false)
-	if q != "" && !m.matches(m.current()) {
-		m.jump(1, "match", m.matches)
+	if q != "" && !m.isOnMatch() {
+		m.jumpToMatch(1)
 		m.msg = ""
 	}
 }

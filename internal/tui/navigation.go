@@ -59,8 +59,6 @@ func dirOf(forward bool) int {
 	return -1
 }
 
-func (m *model) matches(it *item) bool { return strings.Contains(it.plain, strings.ToLower(m.query)) }
-
 func (m *model) fileIndex() int {
 	if m.indexOf != m.path {
 		m.indexOf = m.path
@@ -93,7 +91,7 @@ func (m *model) jumpChange(dir int) {
 		if m.view != viewDiff {
 			return it.changed
 		}
-		return it.comment == nil && it.plain != "" && slices.ContainsFunc(m.hunks, func(h review.Hunk) bool { return h.Touches(it.start, it.end) })
+		return it.comment == nil && it.prepared != nil && it.prepared.words != "" && slices.ContainsFunc(m.hunks, func(h review.Hunk) bool { return h.Touches(it.start, it.end) })
 	})
 }
 
@@ -230,6 +228,20 @@ func (m *model) visit(path string, line int) error {
 	return nil
 }
 
+func (m *model) linksOf(it *item) []mdparse.Link {
+	switch {
+	case it.table != nil:
+		var links []mdparse.Link
+		for _, cell := range it.table.rows[it.row] {
+			links = append(links, mdparse.Links(cell, m.doc.Refs)...)
+		}
+		return links
+	case it.block != noBlock && m.view == viewRead:
+		return m.doc.BlockLinks(m.doc.Blocks[it.block])
+	}
+	return nil
+}
+
 func (m *model) openLinks(links []mdparse.Link) cmd {
 	switch len(links) {
 	case 0:
@@ -240,13 +252,44 @@ func (m *model) openLinks(links []mdparse.Link) cmd {
 	}
 	var cs []choice
 	for _, l := range links {
-		cs = append(cs, choice{title: l.Text, detail: l.URL, do: func() cmd { return m.follow(l.URL) }})
+		cs = append(cs, choice{title: m.linkTitle(l), detail: linkDetail(l), do: func() cmd { return m.follow(l.URL) }})
 	}
 	m.pick = newPicker("Links", cs, 0)
 	return nil
 }
 
+func (m *model) linkTitle(l mdparse.Link) string {
+	label, isNote := strings.CutPrefix(l.URL, mdparse.NoteURL)
+	if !isNote {
+		return l.Text
+	}
+	from, to := m.doc.NoteBlocks(label)
+	if from == to {
+		return "Note " + label
+	}
+	return "Note " + label + ": " + m.doc.PlainOf(m.doc.Blocks[from])
+}
+
+func linkDetail(l mdparse.Link) string {
+	if strings.HasPrefix(l.URL, mdparse.NoteURL) {
+		return ""
+	}
+	return strings.TrimPrefix(l.URL, mdparse.WikiURL)
+}
+
+func (m *model) goInside(line int) {
+	m.back, m.ahead = append(m.back, m.here()), nil
+	m.gotoLine(line)
+}
+
 func (m *model) follow(link string) cmd {
+	if label, ok := strings.CutPrefix(link, mdparse.NoteURL); ok {
+		m.goInside(m.doc.Refs.Notes[label].Line)
+		return nil
+	}
+	if page, ok := strings.CutPrefix(link, mdparse.WikiURL); ok {
+		return m.followWiki(page)
+	}
 	t, local := review.Resolve(m.path, link)
 	if !local {
 		u, err := url.Parse(link)
@@ -273,8 +316,7 @@ func (m *model) follow(link string) cmd {
 	}
 	if t.Path == "" || t.Path == m.path {
 		if line := review.FindAnchor(m.doc, t.Anchor); line > 0 {
-			m.back, m.ahead = append(m.back, m.here()), nil
-			m.gotoLine(line)
+			m.goInside(line)
 		} else {
 			m.say("There is no heading #%s in this file.", t.Anchor)
 		}
