@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"os"
+	"strings"
 	"testing"
 
 	"redline/internal/tui"
@@ -32,7 +33,11 @@ func TestStdin(t *testing.T) {
 			t.Fatal(err)
 		}
 		got, err := os.ReadFile(f.Name())
-		if err != nil || string(got) != tui.Render("", src, 100) {
+		var want strings.Builder
+		if err := tui.Print(&want, src, tui.PrintOptions{Name: "-", Width: widthWithoutTerminal}); err != nil {
+			t.Fatal(err)
+		}
+		if err != nil || string(got) != want.String() {
 			t.Fatalf("output %q, error %v", got, err)
 		}
 	}
@@ -118,5 +123,30 @@ func TestVersion(t *testing.T) {
 	}
 	if got, err := os.ReadFile(f.Name()); err != nil || string(got) != "redline dev\n" {
 		t.Fatalf("printed %q, error %v", got, err)
+	}
+}
+
+func TestPrint(t *testing.T) {
+	name := t.TempDir() + "/page.mdx"
+	if err := os.WriteFile(name, []byte("import a from 'a'\n\n# Title\n\nSome `code` and\n\n<details><summary>More</summary>inside</details>\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.CreateTemp(t.TempDir(), "printed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	defer func() { os.Stdout = stdout }()
+	os.Stdout = f
+	if err := errors.Join(run([]string{"print", name, "--width", "40", "--plain"}), f.Close()); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(f.Name())
+	want := "▸ 1 import\n\n\nTitle\n" + strings.Repeat("━", 40) + "\n\nSome code and\n\n▾ More\n│ inside\n"
+	if err != nil || string(got) != want {
+		t.Fatalf("printed %q, want %q, error %v", got, want, err)
+	}
+	if err := run([]string{"print", name, "--theme", "Nope"}); err == nil {
+		t.Fatal("an unknown theme should fail")
 	}
 }

@@ -157,3 +157,61 @@ func TestEveryWidthAndTheme(t *testing.T) {
 		}
 	}
 }
+
+func TestFindInAllFiles(t *testing.T) {
+	m := open(t, "# Doc\n\nNothing here\n")
+	t.Chdir(filepath.Dir(m.path))
+	press(m, "F")
+	screenHas(t, m, "Find in all files", "Type to search every file")
+	press(m, "Other", "space", "FILE")
+	work(m)
+	screenHas(t, m, "other file", "other.md:3")
+	press(m, "enter")
+	if filepath.Base(m.path) != "other.md" || m.current().start != 3 {
+		t.Fatalf("at %s:%d", m.path, m.current().start)
+	}
+	press(m, "esc")
+	if filepath.Base(m.path) != "doc.md" {
+		t.Fatal("esc should go back")
+	}
+}
+
+func TestActionsByName(t *testing.T) {
+	m := open(t, sample)
+	press(m, ":", "outline", "enter")
+	if m.pick == nil || m.pick.title != "Outline" {
+		t.Fatal("the outline should open")
+	}
+}
+
+func TestTableOnTheWholeScreen(t *testing.T) {
+	m := open(t, "| name | size | note |\n|---|---|---|\n| b | 10 | "+strings.Repeat("long ", 30)+"|\n| a | 9 | x |\n| c | 1,000 | |\n")
+	press(m, "j", "enter", "l", "s")
+	view(m)
+	rowsInOrder := func() string {
+		var names []string
+		for i := range m.grid.order {
+			names = append(names, m.grid.cell(i, 0))
+		}
+		return strings.Join(names, " ")
+	}
+	if got := rowsInOrder(); got != "a b c" {
+		t.Fatalf("by number: %s", got)
+	}
+	screenHas(t, m, "size ▲", "row 2 of 3, column 2 of 3")
+	if press(m, "s"); rowsInOrder() != "c b a" {
+		t.Fatalf("descending: %s", rowsInOrder())
+	}
+	if press(m, "s"); rowsInOrder() != "b a c" {
+		t.Fatalf("as written: %s", rowsInOrder())
+	}
+	press(m, "l")
+	screenHas(t, m, "…", "note  long long")
+	for w := 24; w < 200; w += 11 {
+		m.resize(w, 16)
+		check(t, m, "table")
+	}
+	if press(m, "esc"); m.grid != nil {
+		t.Fatal("esc should close it")
+	}
+}

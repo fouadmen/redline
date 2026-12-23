@@ -26,6 +26,8 @@ const usage = `Review Markdown in the terminal.
                                  a folder opens with its files on the left
   pbpaste | redline             read Markdown from standard input
   redline --changed [DIR]        only files that changed since your last review
+  redline print FILE... [--width N] [--theme NAME] [--plain]
+                                 print formatted Markdown, for pipes and scripts
   redline --version              print the version
 
 For agents and scripts:
@@ -79,6 +81,8 @@ func run(args []string) error {
 		return nil
 	case "skill":
 		return skill(args[1:])
+	case "print":
+		return printFiles(args[1:])
 	case "ask":
 		return ask(args[1:])
 	case "docs":
@@ -375,12 +379,7 @@ func open(args []string) error {
 		if term.IsTerminal(os.Stdout.Fd()) {
 			return tui.RunStdin()
 		}
-		src, err := io.ReadAll(os.Stdin)
-		if err != nil {
-			return err
-		}
-		_, err = io.WriteString(os.Stdout, tui.Render("", string(src), 100))
-		return err
+		return printFiles([]string{"-"})
 	}
 	if len(paths) == 0 {
 		paths = []string{"."}
@@ -410,19 +409,67 @@ func open(args []string) error {
 		return errors.New("no Markdown files here")
 	}
 	if !term.IsTerminal(os.Stdout.Fd()) {
-		for _, f := range files {
-			src, err := os.ReadFile(f)
-			if err != nil {
-				return err
-			}
-			if _, err := io.WriteString(os.Stdout, tui.Render(f, string(src), 100)); err != nil {
-				return err
-			}
-		}
-		return nil
+		return printFiles(files)
 	}
 	if st, _ := os.Stat(paths[0]); len(paths) == 1 && st.IsDir() && !*changed {
 		return tui.Browse(review.Canon(paths[0]), docs, *agent)
 	}
 	return tui.Run(files, *agent)
+}
+
+const widthWithoutTerminal = 100
+
+func printFiles(args []string) error {
+	fs := flag.NewFlagSet("print", flag.ContinueOnError)
+	width := fs.Int("width", outputWidth(), "how many columns to use")
+	theme := fs.String("theme", "", "the name of a theme")
+	plain := fs.Bool("plain", os.Getenv("NO_COLOR") != "", "no colors or links")
+	files, err := parseAnywhere(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(files) == 0 {
+		return errors.New("usage: redline print FILE... [--width N] [--theme NAME] [--plain]")
+	}
+	for _, name := range files {
+		source, err := readInput(name)
+		if err != nil {
+			return err
+		}
+		options := tui.PrintOptions{Name: name, Width: max(*width, 20), Theme: *theme, Plain: *plain}
+		if err := tui.Print(os.Stdout, source, options); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func outputWidth() int {
+	if w, _, err := term.GetSize(os.Stdout.Fd()); err == nil && w > 0 {
+		return w
+	}
+	return widthWithoutTerminal
+}
+
+func readInput(name string) (string, error) {
+	if name == "-" {
+		source, err := io.ReadAll(os.Stdin)
+		return string(source), err
+	}
+	source, err := os.ReadFile(name)
+	return string(source), err
+}
+
+func parseAnywhere(fs *flag.FlagSet, args []string) (files []string, err error) {
+	for len(args) > 0 {
+		if args[0] == "-" || !strings.HasPrefix(args[0], "-") {
+			files, args = append(files, args[0]), args[1:]
+			continue
+		}
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		args = fs.Args()
+	}
+	return files, nil
 }

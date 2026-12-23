@@ -902,18 +902,23 @@ func PlainText(s string, refs *Refs) string {
 		return strings.TrimSpace(s)
 	}
 	var b strings.Builder
+	hasUnnamedImage := false
 	for _, sp := range ParseInline(s, refs) {
 		switch {
 		case sp.Style&SBreak != 0:
 			b.WriteByte(' ')
 		case sp.Style&(SHTML|SFootnote) != 0:
 		case sp.Text == "" && sp.Style&SImage != 0:
-			b.WriteString("image")
+			hasUnnamedImage = true
 		default:
 			b.WriteString(sp.Text)
 		}
 	}
-	return strings.TrimSpace(b.String())
+	text := strings.TrimSpace(b.String())
+	if text == "" && hasUnnamedImage {
+		return "image"
+	}
+	return text
 }
 
 func mayHoldLinks(s string) bool {

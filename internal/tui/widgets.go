@@ -52,6 +52,8 @@ type picker struct {
 	top    int
 	moved  func(i int)
 	cancel func()
+	refill func(query string)
+	empty  string
 }
 
 func newPicker(title string, all []choice, cur int) *picker {
@@ -61,7 +63,18 @@ func newPicker(title string, all []choice, cur int) *picker {
 	return p
 }
 
+func (p *picker) show(choices []choice) {
+	p.all, p.shown, p.cur, p.top = choices, make([]int, len(choices)), 0, 0
+	for i := range p.shown {
+		p.shown[i] = i
+	}
+}
+
 func (p *picker) filter() {
+	if p.refill != nil {
+		p.refill(p.f.String())
+		return
+	}
 	p.shown, p.cur, p.top = nil, 0, 0
 	words := strings.Fields(strings.ToLower(p.f.String()))
 next:

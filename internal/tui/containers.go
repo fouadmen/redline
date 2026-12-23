@@ -15,6 +15,10 @@ func (f folds) isClosed(slug string, closedAtFirst bool) bool {
 	return closedAtFirst
 }
 
+func (r *renderer) isClosed(slug string, closedAtFirst bool) bool {
+	return !r.opens && r.folds.isClosed(slug, closedAtFirst)
+}
+
 func foldOf(b *mdparse.Block) (slug string, closedAtFirst, ok bool) {
 	switch b.Kind {
 	case mdparse.KModule:
@@ -112,7 +116,7 @@ func foldMark(closed bool) string {
 
 func (r *renderer) openerMark(c *mdparse.Cont) string {
 	if c.Kind == mdparse.CFold {
-		return foldMark(r.folds.isClosed(c.Box.Slug, c.Box.Closed)) + " "
+		return foldMark(r.isClosed(c.Box.Slug, c.Box.Closed)) + " "
 	}
 	return "▪ "
 }

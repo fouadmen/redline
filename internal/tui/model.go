@@ -104,6 +104,7 @@ type model struct {
 	search  *field
 	zoom    *zoom
 	glance  *glance
+	grid    *grid
 	help    bool
 	helpTop int
 

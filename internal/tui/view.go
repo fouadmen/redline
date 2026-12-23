@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"redline/internal/diagram"
-	"redline/internal/mdparse"
 	"redline/internal/review"
 )
 
@@ -137,6 +136,10 @@ func (m *model) paint() {
 	s.pictures = s.pictures[:0]
 	if m.zoom != nil {
 		m.paintZoom()
+		return
+	}
+	if m.grid != nil {
+		m.paintGrid()
 		return
 	}
 	h := m.bodyHeight()
@@ -517,6 +520,8 @@ func (m *model) paintFooter() {
 		switch {
 		case it.drawing:
 			hs = append(hs, hint{"enter", "open drawing"})
+		case it.table != nil && len(m.linksOf(it)) == 0:
+			hs = append(hs, hint{"enter", "open table"})
 		case len(m.linksOf(it)) > 0:
 			hs = append(hs, hint{"enter", "open link"}, hint{"p", "peek"})
 		default:
@@ -608,6 +613,9 @@ func (m *model) paintPicker(h int) {
 		w = min(w, 64)
 	}
 	tall := max(min(len(p.all)+4, h-1), min(h, 5))
+	if p.refill != nil {
+		tall = max(h-4, min(h, 5))
+	}
 	x, y := (m.w-w)/2, headRows+max(min((h-tall)/3, 3), 0)
 	m.panel(x, y, w, tall, clean(p.title))
 	room := max(tall-4, 1)
@@ -643,14 +651,15 @@ func (m *model) paintPicker(h int) {
 		s.put(x+w-dw-3, row, text(detail, style{fg: t.muted}), x+w-1)
 	}
 	if len(p.shown) == 0 {
-		s.put(x+4, y+3, text("Nothing matches.", style{fg: t.muted, attr: italic}), x+w-1)
+		message := "Nothing matches."
+		if p.empty != "" && len(p.f.text) == 0 {
+			message = p.empty
+		}
+		s.put(x+4, y+3, text(cut(message, w-6), style{fg: t.muted, attr: italic}), x+w-1)
 	}
 }
 
-var helpKeys = []struct {
-	title string
-	keys  []hint
-}{
+var helpKeys = []helpGroup{
 	{"Read", []hint{
 		{"space", "scroll on, mark the section read, go to the next"},
 		{"j k", "next, previous block"},
@@ -664,8 +673,8 @@ var helpKeys = []struct {
 		{"Z", "fold or open all sections"},
 		{"u", "mark the section unread"},
 	}},
-	{"Links and drawings", []hint{
-		{"enter", "open a link, or a drawing on the whole screen"},
+	{"Links, drawings, tables", []hint{
+		{"enter", "open a link, or a drawing or table on the whole screen"},
 		{"p", "peek at a link or a note without leaving"},
 		{"esc", "go back. So do ← and backspace"},
 		{"→", "go forward again"},
@@ -689,6 +698,7 @@ var helpKeys = []struct {
 		{"Y E", "copy the review, save it beside the file"},
 	}},
 	{"See more", []hint{
+		{":", "find an action by name"},
 		{"T", "look: themes, spotlight, smooth scrolling"},
 		{"z", "spotlight: dim all but what you are reading"},
 		{"D", "what changed since your last review"},
@@ -700,6 +710,7 @@ var helpKeys = []struct {
 	{"Files", []hint{
 		{"f", "browse the folder. Again to hide it"},
 		{"", "in it: enter open, h l fold, / filter"},
+		{"F", "find text in all files of the folder"},
 		{"tab", "next file"},
 		{"e", "on the text: open the file in your editor"},
 		{"y", "copy the text under the cursor, or only the code of a listing"},
@@ -712,16 +723,7 @@ func (m *model) paintHelp(h int) {
 	s.shade(0, headRows, m.w, headRows+h, m.fade(0.55))
 	var cols [2][]line
 	split := m.w >= 116
-	for i, g := range helpKeys {
-		if m.path == "" {
-			switch g.title {
-			case "Comment", "Finish":
-				continue
-			case "Files":
-				g.title = "Standard input"
-				g.keys = []hint{{"J K", "select several blocks"}, {"y", "copy text"}, {"q", "quit without saving"}}
-			}
-		}
+	for i, g := range m.helpGroups() {
 		c := 0
 		if split && i >= 3 {
 			c = 1
@@ -731,9 +733,6 @@ func (m *model) paintHelp(h int) {
 		}
 		cols[c] = append(cols[c], text(g.title, style{fg: t.gold, attr: bold}))
 		for _, k := range g.keys {
-			if m.path == "" && (k.key == "D" || k.key == ") (") {
-				continue
-			}
 			l := text(fmt.Sprintf("%-7s", k.key), style{fg: t.bright, attr: bold})
 			l.w = max(l.w, 7)
 			l.add(k.what, style{fg: t.text})
@@ -798,29 +797,4 @@ func (m *model) paintZoom() {
 		at := text(fmt.Sprintf("%d%% across, %d%% down", (z.x+w)*100/max(z.c.W, z.x+w), (z.y+h)*100/max(z.c.H, z.y+h)), style{fg: t.muted})
 		s.put(m.w-at.w-1, m.h-1, at, m.w)
 	}
-}
-
-func Render(name, src string, width int) string {
-	m := &model{t: themes[0], links: linkTable{}}
-	m.doc = mdparse.ParseFile(name, src)
-	r := &renderer{doc: m.doc, t: m.t, room: min(proseWidth(width), width), wide: width, links: &m.links}
-	sc := screen{links: &m.links}
-	var b []byte
-	above := noBlock
-	for _, u := range r.units() {
-		if above != noBlock && above != u.block {
-			b = append(b, strings.Repeat("\n", gapBetween(&m.doc.Blocks[above], &m.doc.Blocks[u.block]))...)
-		}
-		above = u.block
-		for _, l := range r.draw(&u) {
-			var cur style
-			for _, sp := range l.spans {
-				b = sc.sgr(b, &cur, sp.st)
-				b = append(b, strings.ReplaceAll(sp.text, string(inlineCodePadding), " ")...)
-			}
-			b = sc.sgr(b, &cur, style{})
-			b = append(b, '\n')
-		}
-	}
-	return string(b)
 }

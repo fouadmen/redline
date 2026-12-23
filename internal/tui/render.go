@@ -13,6 +13,7 @@ const (
 	maxProse          = 92
 	minRoom           = 16
 	inlineCodePadding = '\x1f'
+	imageMark         = "▣ "
 )
 
 func proseWidth(pane int) int { return min(minProse+max(pane-80, 0)/4, maxProse) }
@@ -26,6 +27,7 @@ type renderer struct {
 	links  *linkTable
 	folds  folds
 	asText map[int]bool
+	opens  bool
 }
 
 type innerRoom struct {
@@ -187,8 +189,12 @@ func (r *renderer) textSpans(b *mdparse.Block) []span {
 
 func (r *renderer) inline(s string, base style) []span {
 	parsed := mdparse.ParseInline(s, r.doc.Refs)
+	hasText := slices.ContainsFunc(parsed, func(sp mdparse.Span) bool { return strings.TrimSpace(sp.Text) != "" })
 	out := make([]span, 0, len(parsed))
 	for _, sp := range parsed {
+		if isDecoration := sp.Style&mdparse.SImage != 0 && sp.Text == ""; isDecoration && hasText {
+			continue
+		}
 		out = append(out, r.inlineSpan(sp, base))
 	}
 	return out
@@ -230,7 +236,7 @@ func (r *renderer) inlineSpan(sp mdparse.Span, base style) span {
 	}
 	switch {
 	case is(mdparse.SImage):
-		return span{"▣ " + imageName(text), st.in(t.violet)}
+		return span{imageMark + imageName(text), st.in(t.violet)}
 	case is(mdparse.SMath):
 		return r.mathSpan(text, st)
 	case is(mdparse.SFootnote):
@@ -341,9 +347,11 @@ func (r *renderer) drawHeading(b *mdparse.Block, room int) []line {
 	st := style{fg: t.gold, attr: bold}
 	plain := mdparse.PlainText(b.Text, r.doc.Refs)
 	hasQuery := r.query != "" && strings.Contains(strings.ToLower(plain), r.query)
+	spans := r.inline(b.Text, st)
+	hasLinkOrImage := slices.ContainsFunc(spans, func(s span) bool { return s.st.attr&under != 0 || strings.HasPrefix(s.text, imageMark) })
 	var lines []line
-	if hasQuery || strings.Contains(b.Text, "](") || strings.Contains(b.Text, "<img") {
-		lines = r.wrap(r.inline(b.Text, st), room)
+	if hasQuery || hasLinkOrImage {
+		lines = r.wrap(spans, room)
 	} else {
 		end := t.leaf
 		if b.Level == 2 {

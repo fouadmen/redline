@@ -24,6 +24,7 @@ redline plan.md           # Review one file
 redline --changed         # Find files changed since review, or unreviewed Git changes
 pbpaste | redline         # Read the macOS clipboard
 redline < notes.md        # Read from standard input
+redline print plan.md     # Print it, for a pipe or a script
 ```
 
 Piped text and reading progress stay in memory. You can search, copy text, switch to source view, and follow heading or web links. Open a file by name to leave a review, edit it, or follow file links.
@@ -68,7 +69,8 @@ Redline reloads edits while you read. Comments follow the quoted text as it move
 | `v` | Toggle Markdown source |
 | `+`, `-`, `0` | Narrow, widen, or reset the reading column |
 | `T`, `z` | Choose a theme or dim everything except the current block |
-| `f` | Toggle the file tree |
+| `f`, `F` | Toggle the file tree, or find text in all its files |
+| `:` | Find an action by name |
 | `C`, `L` | List comments or document problems |
 
 In the file tree, move with `j` and `k`, expand or collapse folders with `l` and `h`, and filter paths with `/`. Previewing a file leaves its review history untouched. Press `Enter` to open it.
@@ -83,6 +85,8 @@ In the file tree, move with `j` and `k`, expand or collapse folders with `l` and
 - **Listings** with titles, line numbers, marked lines and `[!code ++]` changes. CSV and TSV listings show as tables.
 
 Files of any size open at once. Redline draws only the lines on screen and keeps the rest as text.
+
+Press `Enter` on a table to open it on the whole screen. Move between cells with `h j k l`, sort by a column with `s`, and copy a cell with `y`.
 
 Redline renders tables, ASCII drawings, and Mermaid flowcharts, sequence diagrams, state diagrams, class diagrams, entity diagrams, pie charts, and mind maps. Other Mermaid diagrams appear as source. Open a drawing with `Enter`, pan with `h j k l`, and rotate with `r`.
 
@@ -106,6 +110,7 @@ The [install script](#quick-start) sets up Rex when the `rex` command is on your
 
 ```sh
 redline lint README.md         # Check for issues such as broken links
+redline print plan.md --plain  # Print without colors. --width and --theme also work
 redline list plan.md --json    # Read open comments
 redline ask plan.md            # Wait for a review and print it
 ```

@@ -59,7 +59,7 @@ func (m *model) paste(s string) {
 
 func (m *model) mouse(e event) cmd {
 	dir := map[string]int{"up": -1, "down": 1}[e.mouse]
-	if m.confirm == nil && m.zoom == nil && m.glance == nil && !m.help && m.pick == nil && m.edit == nil {
+	if m.confirm == nil && m.zoom == nil && m.grid == nil && m.glance == nil && !m.help && m.pick == nil && m.edit == nil {
 		if e.x < m.treeEdge() && e.y >= headRows && e.y < headRows+m.bodyHeight() {
 			m.treeMouse(e, dir)
 			return nil
@@ -74,6 +74,8 @@ func (m *model) mouse(e event) cmd {
 		m.glance.top += 3 * dir
 	case m.zoom != nil:
 		m.zoom.y += 3 * dir
+	case m.grid != nil:
+		m.grid.row = min(max(m.grid.row+3*dir, 0), max(len(m.grid.rows)-1, 0))
 	case m.help:
 		m.helpTop += 3 * dir
 	case m.pick != nil:
@@ -140,7 +142,7 @@ func (m *model) key(k string) cmd {
 			m.pick = nil
 		}
 		return c
-	case (k == "+" || k == "=" || k == "-" || k == "0") && !m.help && !filtering:
+	case (k == "+" || k == "=" || k == "-" || k == "0") && m.grid == nil && !m.help && !filtering:
 		m.changeWidth(k)
 		return nil
 	case m.glance != nil:
@@ -148,6 +150,8 @@ func (m *model) key(k string) cmd {
 	case m.zoom != nil:
 		m.zoomKey(k)
 		return nil
+	case m.grid != nil:
+		return m.gridKey(k)
 	case m.help:
 		dir, ok := map[string]int{"j": 1, "down": 1, "space": 10, "pgdown": 10, "k": -1, "up": -1, "pgup": -10}[k]
 		m.helpTop += dir
@@ -167,7 +171,7 @@ func (m *model) key(k string) cmd {
 func (m *model) browseKey(k string) cmd {
 	if m.path == "" {
 		switch k {
-		case "f", "tab", "shift+tab", "e", "c", "s", "S", "a", "R", "Y", "E", "D", "m":
+		case "f", "F", "tab", "shift+tab", "e", "c", "s", "S", "a", "R", "Y", "E", "D", "m":
 			m.say("Open a Markdown file to use this command.")
 			return nil
 		}
@@ -283,6 +287,10 @@ func (m *model) readerAction(k string, it *item) cmd {
 			break
 		}
 		links := m.linksOf(it)
+		if len(links) == 0 && it.table != nil {
+			m.openGrid(it.table, it.row)
+			break
+		}
 		if len(links) == 0 && m.toggleFold(it) {
 			break
 		}
@@ -295,6 +303,10 @@ func (m *model) readerAction(k string, it *item) cmd {
 		}
 		m.say("Copied.")
 
+	case ":":
+		m.chooseAction()
+	case "F":
+		m.findInFolder()
 	case "f":
 		m.browse()
 	case "tab", "shift+tab":
