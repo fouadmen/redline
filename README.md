@@ -91,7 +91,7 @@ Large files open at once: a 50 MB file shows its first page in under a tenth of 
 
 Press `Enter` on a table to open it on the whole screen. Move between cells with `h j k l`, sort by a column with `s`, and copy a cell with `y`.
 
-Redline renders ASCII drawings and Mermaid diagrams: flowcharts, sequence, state, class and entity diagrams, mind maps, Gantt charts, timelines, journeys, and pie, bar, line, quadrant, radar, Sankey, treemap and packet charts. Other Mermaid diagrams appear as source. Open a drawing with `Enter`, pan with `h j k l`, and rotate with `r`.
+Redline renders ASCII drawings and Mermaid diagrams: flowcharts, sequence, state, class and entity diagrams, mind maps, git graphs, kanban boards, block, requirement, C4 and architecture diagrams, Gantt charts, timelines, journeys, and pie, bar, line, quadrant, radar, Sankey, treemap and packet charts. Other Mermaid diagrams appear as source. Open a drawing with `Enter`, pan with `h j k l`, and rotate with `r`.
 
 ## Images
 
