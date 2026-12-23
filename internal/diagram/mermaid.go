@@ -14,9 +14,12 @@ import (
 )
 
 func Mermaid(src string, maxW int) (c *Canvas, err error) {
+	heading := ""
 	defer func() {
 		if r := recover(); r != nil {
 			c, err = nil, fmt.Errorf("this diagram is too unusual to draw: %v", r)
+		} else if err == nil {
+			c = titled(c, heading, maxW)
 		}
 	}()
 	lines := statements(src)
@@ -25,6 +28,9 @@ func Mermaid(src string, maxW int) (c *Canvas, err error) {
 	}
 	kind, _, _ := strings.Cut(lines[0], " ")
 	kind = strings.TrimRight(kind, ":;")
+	if drawsFrontMatterTitle(kind) {
+		heading = frontMatterTitle(src)
+	}
 	var g *graph
 	switch kind {
 	case "graph", "flowchart", "flowchart-elk":
@@ -76,12 +82,7 @@ var reUnclosed = regexp.MustCompile(`[\[({|]"[^"]*$`)
 var reDirective = regexp.MustCompile(`(?s)%%\{.*?\}%%`)
 
 func statements(src string) []string {
-	src = reDirective.ReplaceAllString(src, "")
-	if t := strings.TrimSpace(src); strings.HasPrefix(t, "---\n") {
-		if i := strings.Index(t[4:], "\n---"); i >= 0 {
-			src = t[4+i+4:]
-		}
-	}
+	_, src = splitFrontMatter(reDirective.ReplaceAllString(src, ""))
 	var out []string
 	open := ""
 	hidden := false

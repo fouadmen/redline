@@ -72,7 +72,14 @@ const (
 	west
 )
 
+const maxCanvasCells = 1 << 20
+
+func tooBig(w, h int) bool { return w < 0 || h < 0 || h > 0 && w > maxCanvasCells/h }
+
 func newCanvas(w, h int) *Canvas {
+	if tooBig(w, h) {
+		panic("it is too big")
+	}
 	return &Canvas{W: w, H: h, Cells: make([]Cell, w*h), wires: map[int][]wire{}}
 }
 

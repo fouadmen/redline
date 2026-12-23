@@ -37,6 +37,9 @@ func ASCII(lines []string) (*Canvas, bool) {
 	for _, l := range lines {
 		w = max(w, width(l))
 	}
+	if tooBig(max(w, 1), max(len(lines), 1)) {
+		return nil, false
+	}
 	c := newCanvas(max(w, 1), max(len(lines), 1))
 	for y, l := range lines {
 		c.text(0, y, strings.TrimRight(l, " "), Text, 0)
