@@ -4,6 +4,8 @@ Read and review Markdown in your terminal. Leave comments on a plan, suggest edi
 
 Use it in a standalone terminal or send feedback directly to a coding agent in [Rex](#rex-integration).
 
+![A coding agent asks for a review of its plan. You comment, suggest an edit and send. The agent updates the plan, you read what changed and approve.](demo/redline.gif)
+
 ## Quick start
 
 ```sh
