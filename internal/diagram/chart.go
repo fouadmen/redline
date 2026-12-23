@@ -57,6 +57,22 @@ func frontMatterAndLines(src string) (front string, headerFirst []chartLine, err
 	return front, headerFirst, nil
 }
 
+func joinUntilClosed(lines []chartLine, i int, open, shut string) (joined string, last int) {
+	depth := strings.Count(lines[i].text, open) - strings.Count(lines[i].text, shut)
+	if depth <= 0 {
+		return lines[i].text, i
+	}
+	var b strings.Builder
+	b.WriteString(lines[i].text)
+	for depth > 0 && i+1 < len(lines) {
+		i++
+		b.WriteByte(' ')
+		b.WriteString(lines[i].text)
+		depth += strings.Count(lines[i].text, open) - strings.Count(lines[i].text, shut)
+	}
+	return b.String(), i
+}
+
 func frontTitle(front string) string {
 	for l := range strings.SplitSeq(front, "\n") {
 		if v, ok := strings.CutPrefix(l, "title:"); ok {
@@ -142,6 +158,20 @@ func arrowOutsideQuotes(s string) int {
 		}
 	}
 	return -1
+}
+
+func tickStep(span float64, gaps int) float64 {
+	raw := span / float64(max(gaps, 1))
+	if !(raw > 0) || math.IsInf(raw, 0) {
+		return 1
+	}
+	power := math.Pow(10, math.Floor(math.Log10(raw)))
+	for _, m := range []float64{1, 2, 2.5, 5} {
+		if power*m >= raw*(1-1e-9) {
+			return power * m
+		}
+	}
+	return power * 10
 }
 
 func blankCanvas(w, h int) (*Canvas, error) {
@@ -251,6 +281,7 @@ func widestLine(s string) int {
 
 var (
 	leftEighths = []string{"▏", "▎", "▍", "▌", "▋", "▊", "▉", "█"}
+	lowEighths  = []string{"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"}
 )
 
 func (c *Canvas) fillEighths(x, y int, from, to float64, role Role, hue int8) {
