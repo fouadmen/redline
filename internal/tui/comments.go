@@ -56,7 +56,7 @@ func (m *model) confirmDelete(id string) {
 
 func (m *model) comment() {
 	start, end := m.selected()
-	if end > len(m.doc.Lines) || m.text(start, end) == "" {
+	if end > m.book.Lines.Len() || m.text(start, end) == "" {
 		m.say("There is nothing to comment on here.")
 		return
 	}
@@ -76,10 +76,10 @@ func (m *model) addComment(start, end int, text string, suggest *string) {
 	}
 	var c *review.Comment
 	if m.change(func(r *review.Review) error {
-		if end > len(m.doc.Lines) {
+		if end > m.book.Lines.Len() {
 			return fmt.Errorf("those lines are gone from the file")
 		}
-		c = r.Add(m.doc, start, end, review.You, text, suggest)
+		c = r.Add(m.book, start, end, review.You, text, suggest)
 		return nil
 	}) {
 		for i, it := range m.items {
@@ -91,7 +91,7 @@ func (m *model) addComment(start, end int, text string, suggest *string) {
 }
 
 func (m *model) suggest() {
-	if c := m.current().comment; c != nil && m.selectionAnchor == noSelection {
+	if c := m.current().comment; c != nil && !m.isSelecting() {
 		value := m.text(c.Start, c.End)
 		if c.Suggest != nil {
 			value = *c.Suggest

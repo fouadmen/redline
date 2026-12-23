@@ -6,6 +6,8 @@ import (
 	"io"
 	"os"
 	"strings"
+
+	"redline/internal/bigfile"
 )
 
 func (r *Review) See(text string) {
@@ -33,10 +35,10 @@ func readSnapshot(file string) (text string, err error) {
 	if err != nil {
 		return "", err
 	}
-	var b strings.Builder
-	_, err = io.Copy(&b, unzip)
-	return b.String(), err
+	return bigfile.Keep(unzip, StateDir())
 }
+
+type inSmallPieces struct{ io.Reader }
 
 func writeSnapshot(file, text string) error {
 	unfinished := file + ".tmp"
@@ -48,7 +50,7 @@ func writeSnapshot(file, text string) error {
 	if err != nil {
 		return errors.Join(err, f.Close())
 	}
-	_, err = io.Copy(zip, strings.NewReader(text))
+	_, err = io.Copy(zip, inSmallPieces{strings.NewReader(text)})
 	if err := errors.Join(err, zip.Close(), f.Close()); err != nil {
 		return err
 	}

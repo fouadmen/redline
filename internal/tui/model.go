@@ -28,22 +28,11 @@ const (
 	viewDiff
 )
 
-type section struct {
-	start, end int
-	title      string
-	level      int
-	read       bool
-	words      int
-	print      string
-}
-
 type place struct {
 	path string
 	line int
 	top  int
 }
-
-const noSelection = -1
 
 type model struct {
 	out       io.Writer
@@ -59,12 +48,15 @@ type model struct {
 	name, nameOf              string
 	src                       string
 	hash                      string
-	doc                       *mdparse.Doc
+	book                      *mdparse.Book
+	alreadyRead               *readDocument
 	rev                       *review.Review
 	hunks                     []review.Hunk
 	compared                  comparison
 	lint                      []review.Finding
-	sections                  []section
+	read                      []bool
+	prints                    []uint64
+	printedBook               *mdparse.Book
 	readSections, unreadWords int
 	docMod                    time.Time
 
@@ -73,21 +65,23 @@ type model struct {
 	pictureMode          pictureMode
 	cellRatio, cellWidth float64
 	pictures             map[int]*picture
+	picturesSearched     map[int]bool
 	readyPictures        []*picture
 	look                 look
 	t                    *theme
 	links                linkTable
 	view                 viewMode
-	units                []unit
-	measured             measureKey
+	pages                []*page
+	heights              pageHeights
+	measuring            *mdparse.Book
 	folds                folds
 	found                []match
+	matches              matchCounts
 	items                []item
 	drawn                map[int][]line
-	warnings             map[int][]line
-	marks                []int
-	maxBottomThroughItem []int
-	cur, selectionAnchor int
+	lowestThroughItem    []int32
+	cur                  int
+	selection            selected
 	top, total           int
 	from                 float64
 	rail, col            int
@@ -121,15 +115,16 @@ type model struct {
 	holdsSpareMemory bool
 	program          *program
 	jobs             []cmd
+	chores           []chore
 	partial          bool
-	parsed           *mdparse.Doc
+	isReloading      bool
 
 	tree            *tree
 	pendingBaseline cmd
 }
 
 func newModel(out io.Writer, files []string, agent string, w, h int) *model {
-	m := &model{out: out, files: files, agent: agent, selectionAnchor: noSelection, look: loadLook(), t: themes[0]}
+	m := &model{out: out, files: files, agent: agent, look: loadLook(), t: themes[0]}
 	m.scr.links = &m.links
 	m.scr.cursorX = -1
 	m.w, m.h = w, h
@@ -167,6 +162,7 @@ func Browse(root string, docs []review.DocInfo, agent string) error {
 }
 
 func (t *terminal) reviewer(files []string, agent string) *model {
+	useLittleMemory()
 	w, h := t.size()
 	return newModel(t.out, files, agent, w, h)
 }
@@ -236,8 +232,19 @@ func (m *model) loop(t *terminal) error {
 	work := func() {
 		for _, c := range m.jobs {
 			start(c)
+			m.holdsSpareMemory = true
 		}
 		m.jobs = nil
+		if running > 0 {
+			return
+		}
+		if next := m.nextChore(); next != nil {
+			start(next)
+			m.holdsSpareMemory = true
+		} else if m.holdsSpareMemory {
+			m.holdsSpareMemory = false
+			go releaseSpareMemory()
+		}
 	}
 	work()
 	var poll <-chan time.Time
@@ -280,10 +287,6 @@ func (m *model) loop(t *terminal) error {
 			running--
 			if f != nil {
 				start(f(m))
-			}
-			if running == 0 && len(m.jobs) == 0 && m.holdsSpareMemory {
-				m.holdsSpareMemory = false
-				go releaseSpareMemory()
 			}
 		case <-poll:
 			if m.tree != nil && m.tree.shown && !m.blurred {
@@ -410,7 +413,7 @@ func (m *model) report() {
 		state, msg = "blocked:kind=question", "An agent waits for your review of "+filepath.Base(m.path)
 	}
 	start, end := m.selected()
-	s := rex.Status(state, m.path, msg, fmt.Sprintf("%d-%d", start, min(end, len(m.doc.Lines)))) + ansi.SetWindowTitle(clean(filepath.Base(m.path)))
+	s := rex.Status(state, m.path, msg, fmt.Sprintf("%d-%d", start, min(end, m.book.Lines.Len()))) + ansi.SetWindowTitle(clean(filepath.Base(m.path)))
 	if s != m.status {
 		m.status = s
 		m.writeControl(s)

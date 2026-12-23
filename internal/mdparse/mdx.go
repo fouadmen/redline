@@ -65,7 +65,7 @@ func (p *parser) addExpression(s blockStart) (string, outcome) {
 	b := Block{Kind: KExpr, Start: p.lineNumber(), Detail: &Detail{Lang: "jsx"}}
 	p.lineIndex += extraLines
 	b.End = p.lineNumber()
-	switch value, known := p.doc.Refs.valueOf(text[1 : end-1]); {
+	switch value, known := p.book.Refs.valueOf(text[1 : end-1]); {
 	case known && value == "":
 		b.Kind = KHidden
 	case known:
@@ -84,7 +84,7 @@ func (p *parser) addModule(s blockStart) (string, outcome) {
 	}
 	start := p.lineNumber()
 	code := []string{s.text}
-	for p.lineIndex+1 < len(p.doc.Lines) {
+	for p.hasLine(p.lineIndex + 1) {
 		next := p.source(p.lineIndex + 1)
 		if isBlank(next) && bracesBalance(strings.Join(code, "\n")) {
 			break
@@ -110,9 +110,12 @@ var exportedValue = sync.OnceValue(func() *regexp.Regexp {
 })
 
 func (p *parser) keepExportedValues(code string) {
+	if p.refsKnown {
+		return
+	}
 	for _, m := range exportedValue().FindAllStringSubmatch(code, -1) {
 		value, _ := unquote(m[2])
-		p.doc.Refs.Vars[m[1]] = value
+		p.book.Refs.Vars[m[1]] = value
 	}
 }
 

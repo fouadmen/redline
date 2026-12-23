@@ -72,8 +72,7 @@ func BenchmarkKey(b *testing.B) {
 func BenchmarkScrollFrame(b *testing.B) {
 	m := newModel(io.Discard, nil, "", 120, 36)
 	m.src = strings.Repeat(sample, 40)
-	m.doc, m.rev = mdparse.Parse(m.src), &review.Review{}
-	m.sections = sections(m.doc)
+	m.book, m.rev = mdparse.Open("", m.src), &review.Review{}
 	m.layout()
 	if err := m.draw(); err != nil {
 		b.Fatal(err)

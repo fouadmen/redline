@@ -3,7 +3,6 @@ package mdparse
 
 import (
 	"slices"
-	"strconv"
 	"strings"
 	"unicode"
 )
@@ -86,13 +85,6 @@ type Detail struct {
 
 var noDetail Detail
 
-func (d *Doc) addBlock(b Block) {
-	if b.Detail == nil {
-		b.Detail = &noDetail
-	}
-	d.Blocks = append(d.Blocks, b)
-}
-
 type ContKind uint8
 
 const (
@@ -141,98 +133,13 @@ type Refs struct {
 	Notes map[string]Note
 	Vars  map[string]string
 	MDX   bool
+
+	mentioned *[]string
 }
 
 type Doc struct {
-	Lines  []string
+	*Book
 	Blocks []Block
-	Refs   *Refs
-}
-
-func Lines(src string) []string {
-	if strings.Contains(src, "\r") {
-		src = strings.ReplaceAll(strings.ReplaceAll(src, "\r\n", "\n"), "\r", "\n")
-	}
-	lines := strings.Split(src, "\n")
-	if lines[len(lines)-1] == "" {
-		lines = lines[:len(lines)-1]
-	}
-	return lines
-}
-
-func Parse(src string) *Doc { return ParseFile("", src) }
-
-func ParseFile(name, src string) *Doc {
-	d := parseBlocks(src, len(name) > 4 && strings.EqualFold(name[len(name)-4:], ".mdx"))
-	d.readHTML()
-	d.numberNotes()
-	d.assignSlugs()
-	return d
-}
-
-func (d *Doc) numberNotes() {
-	if len(d.Refs.Notes) == 0 {
-		return
-	}
-	n := 0
-	see := func(text string) {
-		if !strings.Contains(text, "[^") {
-			return
-		}
-		for _, sp := range ParseInline(text, d.Refs) {
-			if sp.Style&SFootnote == 0 {
-				continue
-			}
-			label := strings.TrimPrefix(sp.URL, NoteURL)
-			if note := d.Refs.Notes[label]; note.Num == 0 && note.Line > 0 {
-				n++
-				note.Num = n
-				d.Refs.Notes[label] = note
-			}
-		}
-	}
-	for _, b := range d.Blocks {
-		see(b.Text)
-		for _, c := range b.Header {
-			see(c)
-		}
-		for _, r := range b.Rows {
-			for _, c := range r {
-				see(c)
-			}
-		}
-	}
-}
-
-func (d *Doc) assignSlugs() {
-	seen := map[string]int{}
-	unique := func(s string) string {
-		n, ok := seen[s]
-		if !ok {
-			seen[s] = 0
-			return s
-		}
-		seen[s] = n + 1
-		return s + "-" + strconv.Itoa(n+1)
-	}
-	for i := range d.Blocks {
-		b := &d.Blocks[i]
-		switch b.Kind {
-		case KHeading:
-			if text, id := headingID(b.Text); id != "" {
-				b.Text, b.Detail = text, &Detail{Slug: id}
-				seen[id] = 0
-				break
-			}
-			b.Detail = &Detail{Slug: unique(Slug(PlainText(b.Text, d.Refs)))}
-		case KOpen:
-			if box := b.Path[len(b.Path)-1].Box; box != nil {
-				box.Slug = unique("+" + box.Name + "/" + box.Title)
-			}
-		case KModule:
-			b.Slug = unique("+module")
-		}
-	}
 }
 
 func headingID(s string) (text, id string) {
@@ -281,54 +188,35 @@ func (d *Doc) BlockAt(line int) int {
 	return min(next, len(d.Blocks)-1)
 }
 
-func (d *Doc) Source(b Block) []string {
-	if b.Start < 1 || b.End > len(d.Lines) || b.Start > b.End {
+func (b *Book) Source(block Block) []string {
+	if block.Start < 1 || block.End > b.Lines.Len() || block.Start > block.End {
 		return nil
 	}
-	return d.Lines[b.Start-1 : b.End]
+	return b.Lines.Slice(block.Start-1, block.End)
 }
 
-func (d *Doc) SourceText(b Block) string { return strings.Join(d.Source(b), "\n") }
+func (b *Book) SourceText(block Block) string { return b.Lines.Join(block.Start-1, block.End) }
 
-func (d *Doc) SectionPath(i int) string {
-	if i < 0 || i >= len(d.Blocks) {
-		return ""
-	}
-	var path []string
-	level := int8(7)
-	for k := i; k >= 0; k-- {
-		b := d.Blocks[k]
-		if b.Kind == KHeading && b.Level < level {
-			path = append([]string{PlainText(b.Text, d.Refs)}, path...)
-			level = b.Level
-			if level == 1 {
-				break
-			}
-		}
-	}
-	return strings.Join(path, " › ")
-}
-
-func (d *Doc) PlainOf(b Block) string {
-	switch b.Kind {
+func (b *Book) PlainOf(block Block) string {
+	switch block.Kind {
 	case KCode, KHTML, KFrontMatter, KMath, KModule, KExpr, KHidden:
-		return strings.Join(b.Code, "\n")
+		return strings.Join(block.Code, "\n")
 	case KTable:
 		var parts []string
-		parts = append(parts, strings.Join(b.Header, " | "))
-		for _, r := range b.Rows {
+		parts = append(parts, strings.Join(block.Header, " | "))
+		for _, r := range block.Rows {
 			parts = append(parts, strings.Join(r, " | "))
 		}
-		return PlainText(strings.Join(parts, "\n"), d.Refs)
+		return PlainText(strings.Join(parts, "\n"), b.Refs)
 	case KRule:
 		return "---"
 	case KRefDef:
-		return "[" + b.Label + "]: " + b.URL
+		return "[" + block.Label + "]: " + block.URL
 	}
-	return PlainText(b.Text, d.Refs)
+	return PlainText(block.Text, b.Refs)
 }
 
-func (d *Doc) SectionEnd(heading int) int {
+func (d *Doc) endOfSection(heading int) int {
 	level := d.Blocks[heading].Level
 	if d.Blocks[heading].Kind != KHeading {
 		level = 6
@@ -341,7 +229,7 @@ func (d *Doc) SectionEnd(heading int) int {
 	return len(d.Blocks)
 }
 
-func (d *Doc) NoteBlocks(label string) (from, to int) {
+func (d *Doc) noteRange(label string) (from, to int) {
 	isInNote := func(b Block) bool {
 		return slices.ContainsFunc(b.Path, func(c Cont) bool { return c.Kind == CFootnote && c.Box.Name == label })
 	}

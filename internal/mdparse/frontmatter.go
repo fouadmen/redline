@@ -12,7 +12,7 @@ var (
 )
 
 func (p *parser) readFrontMatter() (nextLine int) {
-	if len(p.doc.Lines) == 0 {
+	if !p.hasLine(0) {
 		return 0
 	}
 	fence := strings.TrimRight(p.source(0), " ")
@@ -28,13 +28,13 @@ func (p *parser) readFrontMatter() (nextLine int) {
 	}
 	var code []string
 	hasKey := false
-	for i := 1; i < len(p.doc.Lines); i++ {
+	for i := 1; p.hasLine(i); i++ {
 		line := strings.TrimRight(p.source(i), " ")
 		if line == fence || line == "..." && fence == "---" {
 			if !hasKey {
 				return 0
 			}
-			p.doc.addBlock(Block{Kind: KFrontMatter, Start: 1, End: i + 1, Detail: &Detail{Code: code, Lang: lang}})
+			p.addBlock(Block{Kind: KFrontMatter, Start: 1, End: i + 1, Detail: &Detail{Code: code, Lang: lang}})
 			p.keepFrontMatterValues(code)
 			return i + 1
 		}
@@ -45,7 +45,7 @@ func (p *parser) readFrontMatter() (nextLine int) {
 }
 
 func (p *parser) keepFrontMatterValues(code []string) {
-	if !p.mdx {
+	if !p.mdx || p.refsKnown {
 		return
 	}
 	for _, line := range code {
@@ -60,7 +60,7 @@ func (p *parser) keepFrontMatterValues(code []string) {
 			continue
 		}
 		for _, object := range []string{"frontmatter.", "frontMatter.", "props.frontmatter."} {
-			p.doc.Refs.Vars[object+strings.TrimSpace(key)] = value
+			p.book.Refs.Vars[object+strings.TrimSpace(key)] = value
 		}
 	}
 }

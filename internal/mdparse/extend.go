@@ -21,8 +21,8 @@ func (p *parser) openFootnote(s blockStart) (string, outcome) {
 	}
 	p.closeTo(s.depth)
 	p.push(openContainer{Cont: Cont{Kind: CFootnote, Box: &Box{Name: label}}, continuation: whileIndentedByFour, indent: 4})
-	if _, defined := p.doc.Refs.Notes[label]; !defined {
-		p.doc.Refs.Notes[label] = Note{Line: p.lineNumber()}
+	if _, defined := p.book.Refs.Notes[label]; !defined && !p.refsKnown {
+		p.book.Refs.Notes[label] = Note{Line: p.lineNumber()}
 	}
 	return strings.TrimLeft(rest, " "), containerOpened
 }
@@ -206,7 +206,7 @@ func (p *parser) openIndentedBox(s blockStart) (string, outcome) {
 
 func (p *parser) indentedTextFollows(depth int) bool {
 	next := p.lineIndex + 1
-	for next < len(p.doc.Lines) && isBlank(p.source(next)) {
+	for p.hasLine(next) && isBlank(p.source(next)) {
 		next++
 	}
 	line, ok := p.sourceInside(next, depth)
@@ -320,10 +320,10 @@ func (p *parser) markTermsAbove(s blockStart) bool {
 	if p.inParagraph(s) {
 		return p.turnParagraphIntoTerms()
 	}
-	if p.leaf == paragraphLeaf || len(p.doc.Blocks) == 0 {
+	if p.leaf == paragraphLeaf || len(p.blocks) == 0 {
 		return false
 	}
-	above := &p.doc.Blocks[len(p.doc.Blocks)-1]
+	above := &p.blocks[len(p.blocks)-1]
 	if len(above.Path) > s.depth && above.Path[s.depth].Kind == CDefinition {
 		return true
 	}

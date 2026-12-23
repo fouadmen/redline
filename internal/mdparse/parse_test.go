@@ -89,24 +89,61 @@ func TestSlugs(t *testing.T) {
 
 func checkCoverage(t *testing.T, name, src string) {
 	d := ParseFile(name, src)
-	seen := make([]int, len(d.Lines)+2)
+	seen := make([]int, d.Lines.Len()+2)
 	last := 1
 	for _, b := range d.Blocks {
 		if b.Start < last {
 			t.Fatalf("%s: the block at %d comes after one at %d", name, b.Start, last)
 		}
 		last = b.Start
-		if b.Start < 1 || b.End > len(d.Lines) || b.Start > b.End {
-			t.Fatalf("%s: bad range %d-%d of %d lines", name, b.Start, b.End, len(d.Lines))
+		if b.Start < 1 || b.End > d.Lines.Len() || b.Start > b.End {
+			t.Fatalf("%s: bad range %d-%d of %d lines", name, b.Start, b.End, d.Lines.Len())
 		}
 		for n := b.Start; n <= b.End; n++ {
 			seen[n]++
 		}
 	}
-	for k, l := range d.Lines {
+	for k, l := range d.Lines.Slice(0, d.Lines.Len()) {
 		if strings.TrimSpace(strings.NewReplacer(">", "", "\ufeff", "").Replace(l)) != "" && (seen[k+1] == 0 || seen[k+1] > 1 && !strings.Contains(src, "<")) {
 			t.Fatalf("%s:%d is in %d blocks: %q", name, k+1, seen[k+1], l)
 		}
+	}
+}
+
+func checkPages(t *testing.T, name, src string) {
+	t.Helper()
+	whole := outline(ParseFile(name, src))
+	book := openInPages(name, src, 1)
+	if paged := outline(book.Pages(0, book.PageCount())); paged != whole {
+		t.Fatalf("%s in %d pages\n got: %s\nwant: %s\nsource: %q", name, book.PageCount(), paged, whole, src)
+	}
+	lines := 0
+	for page := range book.PageCount() {
+		first, last := book.PageLines(page)
+		if first != lines+1 {
+			t.Fatalf("page %d starts at line %d, after %d", page, first, lines)
+		}
+		lines = last
+		for _, b := range book.Pages(page, page+1).Blocks {
+			if b.Start < first || b.End > last {
+				t.Fatalf("page %d holds lines %d-%d, but a block has %d-%d", page, first, last, b.Start, b.End)
+			}
+		}
+	}
+	if lines != book.Lines.Len() {
+		t.Fatalf("the pages end at line %d of %d", lines, book.Lines.Len())
+	}
+}
+
+func TestPagesReadLikeTheWhole(t *testing.T) {
+	for _, file := range []string{"commonmark", "gfm"} {
+		var all strings.Builder
+		for _, c := range specCases(t, "testdata/"+file+".json") {
+			checkPages(t, "a.md", c.MD)
+			checkPages(t, "a.mdx", c.MD)
+			all.WriteString(c.MD + "\n\n")
+		}
+		checkPages(t, file, all.String())
 	}
 }
 
@@ -119,6 +156,7 @@ func FuzzCoverage(f *testing.F) {
 	f.Fuzz(func(t *testing.T, s string) {
 		for _, name := range []string{"fuzz.md", "fuzz.mdx"} {
 			checkCoverage(t, name, s)
+			checkPages(t, name, s)
 			d := ParseFile(name, s)
 			for _, b := range d.Blocks {
 				ParseInline(b.Text, d.Refs)
@@ -138,5 +176,19 @@ func TestCoverageOfRealFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 		checkCoverage(t, f, string(src))
+	}
+}
+
+func TestAnchorsOfRepeatedHeadings(t *testing.T) {
+	b := Open("a.md", "# Setup\n\n# Setup\n\n# Setup-1\n\n# Named {#here}\n\n# Setup\n\n"+strings.Repeat("# Again\n", 70_000))
+	for slug, want := range map[string]int{"setup": 1, "setup-1": 3, "here": 7, "setup-2": 9, "again": 11, "again-1": 12, "again-69999": 70_010} {
+		if line, ok := b.LineOfAnchor(slug); !ok || line != want {
+			t.Errorf("%s is at line %d (found: %v), want %d", slug, line, ok, want)
+		}
+	}
+	for _, slug := range []string{"named", "again-70000", "again-01", "setup-", "-", ""} {
+		if line, ok := b.LineOfAnchor(slug); ok {
+			t.Errorf("%q should lead nowhere, not to line %d", slug, line)
+		}
 	}
 }

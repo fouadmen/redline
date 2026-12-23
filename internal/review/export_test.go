@@ -3,12 +3,10 @@ package review
 import (
 	"strings"
 	"testing"
-
-	"redline/internal/mdparse"
 )
 
 func TestExport(t *testing.T) {
-	d := mdparse.Parse(doc)
+	d := openText(doc)
 	r := &Review{Path: "/tmp/it's.md"}
 	sug := "```\nx\n```"
 	r.Add(d, 7, 7, You, "!! too vague", &sug)

@@ -21,7 +21,7 @@ type element struct {
 }
 
 type htmlReader struct {
-	doc        *Doc
+	refs       *Refs
 	out        []Block
 	open       []element
 	nextID     int32
@@ -35,34 +35,36 @@ type htmlReader struct {
 
 const firstHTMLContainerID = 1 << 30
 
-func (d *Doc) readHTML() {
-	needsReading := func(b Block) bool { return b.Kind == KHTML || b.Kind == KHidden || d.isComponentWithText(&b) }
-	if !slices.ContainsFunc(d.Blocks, needsReading) {
-		return
+func (r *htmlReader) readAll(blocks []Block, isLastPage bool) []Block {
+	needsReading := func(b Block) bool { return b.Kind == KHTML || b.Kind == KHidden || isComponentWithText(&b, r.refs) }
+	if len(r.open) == 0 && !slices.ContainsFunc(blocks, needsReading) {
+		return blocks
 	}
-	r := &htmlReader{doc: d, out: make([]Block, 0, len(d.Blocks)), nextID: firstHTMLContainerID}
-	for i := 0; i < len(d.Blocks); i++ {
-		b := d.Blocks[i]
+	r.out = takeSpareBlocks()
+	for i := 0; i < len(blocks); i++ {
+		b := blocks[i]
 		r.closeElementsOutside(b.Path)
 		switch {
 		case b.Kind == KHTML:
-			for i+1 < len(d.Blocks) && joinTableParts(&b, &d.Blocks[i+1]) {
+			for i+1 < len(blocks) && joinTableParts(&b, &blocks[i+1]) {
 				i++
 			}
 			r.readBlock(b, b.Code, false)
-		case d.isComponentWithText(&b):
+		case isComponentWithText(&b, r.refs):
 			r.readBlock(b, strings.Split(b.Text, "\n"), true)
 		default:
 			r.around = b.Path
 			r.place(b)
 		}
 	}
-	r.closeElementsTo(0)
-	d.Blocks = r.out
-	d.moveMarkersOffHiddenBlocks()
+	if isLastPage {
+		r.closeElementsTo(0)
+	}
+	moveMarkersOffHiddenBlocks(r.out)
+	return r.out
 }
 
-func (d *Doc) isComponentWithText(b *Block) bool {
+func isComponentWithText(b *Block, refs *Refs) bool {
 	if b.Kind != KParagraph && b.Kind != KListItem || !strings.HasPrefix(b.Text, "<") {
 		return false
 	}
@@ -70,16 +72,16 @@ func (d *Doc) isComponentWithText(b *Block) bool {
 	if end <= 0 {
 		return false
 	}
-	t := readTag(b.Text[:end], d.Refs)
+	t := readTag(b.Text[:end], refs)
 	switch {
 	case t.closes:
 		return false
 	case t.isComponent():
 		role, _ := t.role()
 		wrapsParagraph := !t.alone && strings.HasSuffix(b.Text, "</"+t.name+">")
-		return role != unknownRole || d.Refs.MDX && wrapsParagraph
+		return role != unknownRole || refs.MDX && wrapsParagraph
 	}
-	return d.Refs.MDX && htmlBlockTags[t.lowerName]
+	return refs.MDX && htmlBlockTags[t.lowerName]
 }
 
 func joinTableParts(b, next *Block) bool {
@@ -142,14 +144,16 @@ func (r *htmlReader) closeElementsTo(n int) {
 func (r *htmlReader) placeTitle(index, extraLines int) {
 	e := &r.open[index]
 	e.needsTitle = false
-	inner := slices.Clone(r.open[index+1:])
-	r.open = r.open[:index+1]
+	inner, around := slices.Clone(r.open[index+1:]), r.around
+	depth := min(len(e.openedIn), len(around))
+	r.open, r.around = r.open[:index+1], around[:depth:depth]
 	start := int(e.container.Line)
 	if len(r.out) > 0 {
 		start = max(start, r.out[len(r.out)-1].Start)
 	}
 	r.place(Block{Kind: KOpen, Start: start, End: start + extraLines, Text: e.container.Box.Title, Detail: &Detail{URL: e.container.Box.URL}})
 	r.open = append(r.open, inner...)
+	r.around = slices.Concat(r.around, around[depth:])
 }
 
 func (r *htmlReader) place(b Block) {
@@ -250,11 +254,35 @@ func (r *htmlReader) addText(s string, lastLine int) {
 	r.textEnd = lastLine
 }
 
-var edgeBreaks = sync.OnceValue(func() *regexp.Regexp {
-	return regexp.MustCompile(`(?i)^(?:\s|<br\s*/?>)+|(?:\s|<br\s*/?>)+$`)
-})
+func trimBreaks(s string) string {
+	for {
+		trimmed := strings.TrimSpace(s)
+		if end := breakAt(trimmed); end > 0 {
+			trimmed = trimmed[end:]
+		}
+		if start := strings.LastIndexByte(trimmed, '<'); start >= 0 && start+breakAt(trimmed[start:]) == len(trimmed) {
+			trimmed = trimmed[:start]
+		}
+		if trimmed == s {
+			return s
+		}
+		s = trimmed
+	}
+}
 
-func trimBreaks(s string) string { return edgeBreaks().ReplaceAllString(s, "") }
+func breakAt(s string) (end int) {
+	if len(s) < 4 || !strings.EqualFold(s[:3], "<br") {
+		return 0
+	}
+	i := skipSpace(s, 3)
+	if i < len(s) && s[i] == '/' {
+		i++
+	}
+	if i < len(s) && s[i] == '>' {
+		return i + 1
+	}
+	return 0
+}
 
 func (r *htmlReader) endText() {
 	if r.text.Len() == 0 {
@@ -262,7 +290,7 @@ func (r *htmlReader) endText() {
 	}
 	text := trimBreaks(r.text.String())
 	r.text.Reset()
-	if !hasVisibleText(text, r.doc.Refs) {
+	if !hasVisibleText(text, r.refs) {
 		return
 	}
 	b := Block{Kind: KParagraph, Start: r.textStart, End: max(r.textStart, r.textEnd), Text: text}
@@ -331,9 +359,9 @@ func (r *htmlReader) readToken(source string) (used int) {
 		}
 		r.addText(`\<`, r.line)
 		return 1
-	case source[0] == '{' && r.doc.Refs.MDX:
+	case source[0] == '{' && r.refs.MDX:
 		if used := scanBraces(source, 0); used > 0 {
-			if value, known := r.doc.Refs.valueOf(source[1 : used-1]); !known || strings.TrimSpace(value) != "" {
+			if value, known := r.refs.valueOf(source[1 : used-1]); !known || strings.TrimSpace(value) != "" {
 				r.addText(source[:used], r.line)
 			}
 			return used
@@ -359,7 +387,7 @@ func scanDeclaration(s string) int {
 
 func (r *htmlReader) plainTextEnd(source string) int {
 	end := 1
-	for end < len(source) && source[end] != '<' && (source[end] != '{' || !r.doc.Refs.MDX) {
+	for end < len(source) && source[end] != '<' && (source[end] != '{' || !r.refs.MDX) {
 		if source[end] == '`' && r.isMarkdown {
 			ticks := countRun(source, end, '`')
 			if j := strings.Index(source[end+ticks:], source[end:end+ticks]); j >= 0 {
@@ -395,7 +423,7 @@ func (r *htmlReader) readPlainText(text string) {
 }
 
 func (r *htmlReader) readTagToken(source, after string) (extraUsed int) {
-	t := readTag(source, r.doc.Refs)
+	t := readTag(source, r.refs)
 	switch {
 	case t.closes:
 		r.readClosingTag(&t, source)
@@ -549,7 +577,7 @@ func (r *htmlReader) addEmbeddedLink(t *tag, after string) (extraUsed int) {
 	address := t.attr("src", "data")
 	if at := indexFold(inside, "<source"); address == "" && at >= 0 {
 		if end := scanTag(inside, at, false); end > 0 {
-			source := readTag(inside[at:end], r.doc.Refs)
+			source := readTag(inside[at:end], r.refs)
 			address = source.attr("src")
 		}
 	}
@@ -579,7 +607,7 @@ func (r *htmlReader) placeCode(pre *tag, inside string) {
 	lang := pre.codeLanguage()
 	if trimmed := strings.TrimLeft(inside, " \n"); strings.HasPrefix(trimmed, "<code") {
 		if end := scanTag(trimmed, 0, false); end > 0 {
-			code := readTag(trimmed[:end], r.doc.Refs)
+			code := readTag(trimmed[:end], r.refs)
 			if codeLang := code.codeLanguage(); codeLang != "" {
 				lang = codeLang
 			}
@@ -590,9 +618,9 @@ func (r *htmlReader) placeCode(pre *tag, inside string) {
 	r.place(Block{Kind: KCode, Start: r.line, End: r.line + strings.Count(inside, "\n"), Detail: &Detail{Code: lines, Lang: lang}})
 }
 
-func (d *Doc) moveMarkersOffHiddenBlocks() {
-	for i := range d.Blocks {
-		hidden := &d.Blocks[i]
+func moveMarkersOffHiddenBlocks(blocks []Block) {
+	for i := range blocks {
+		hidden := &blocks[i]
 		if hidden.Kind != KHidden {
 			continue
 		}
@@ -601,8 +629,8 @@ func (d *Doc) moveMarkersOffHiddenBlocks() {
 			if !container.First || container.Kind == CQuote {
 				continue
 			}
-			if i+1 < len(d.Blocks) {
-				if next := &d.Blocks[i+1]; len(next.Path) > depth && next.Path[depth].ID == container.ID {
+			if i+1 < len(blocks) {
+				if next := &blocks[i+1]; len(next.Path) > depth && next.Path[depth].ID == container.ID {
 					container.First, next.Path[depth].First = false, true
 					next.takeMarker()
 					continue

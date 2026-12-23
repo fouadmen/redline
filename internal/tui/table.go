@@ -256,7 +256,7 @@ func (r *renderer) drawStackedRow(s *tableShape, row, room int) []line {
 		if !isHeader {
 			label := fmt.Sprintf("Column %d", c+1)
 			if s.hasHeader && c < len(s.rows[0]) && s.rows[0][c] != "" {
-				label = mdparse.PlainText(s.rows[0][c], r.doc.Refs)
+				label = mdparse.PlainText(s.rows[0][c], r.book.Refs)
 			}
 			spans = append(spans, span{label + "  ", style{fg: r.t.muted, attr: bold}})
 		}

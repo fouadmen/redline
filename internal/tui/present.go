@@ -7,7 +7,7 @@ import (
 	"redline/internal/mdparse"
 )
 
-type slide struct{ from, to int }
+type slide struct{ first, last int }
 
 type slideshow struct {
 	slides []slide
@@ -17,57 +17,77 @@ type slideshow struct {
 	w      int
 }
 
-func slidesOf(doc *mdparse.Doc) []slide {
+func (m *model) eachBlock(do func(b *mdparse.Block)) {
+	for page := range m.book.PageCount() {
+		blocks := m.book.Pages(page, page+1).Blocks
+		for i := range blocks {
+			do(&blocks[i])
+		}
+	}
+}
+
+func isSlideRule(b *mdparse.Block) bool { return b.Kind == mdparse.KRule && len(b.Path) == 0 }
+
+func (m *model) findSlides() []slide {
 	splitsAtRules := false
-	for i := range doc.Blocks {
-		b := &doc.Blocks[i]
-		splitsAtRules = splitsAtRules || b.Kind == mdparse.KRule && len(b.Path) == 0
-	}
+	m.eachBlock(func(b *mdparse.Block) { splitsAtRules = splitsAtRules || isSlideRule(b) })
 	var slides []slide
-	start := 0
-	add := func(to int) {
-		if hasContent(doc.Blocks[start:to]) {
-			slides = append(slides, slide{start, to})
+	open := slide{}
+	endSlide := func() {
+		if open.first > 0 {
+			slides = append(slides, open)
 		}
+		open = slide{}
 	}
-	for i := range doc.Blocks {
-		b := &doc.Blocks[i]
-		isRule := b.Kind == mdparse.KRule && len(b.Path) == 0
-		startsSection := b.Kind == mdparse.KHeading && b.Level <= 2 && len(b.Path) == 0
-		switch {
-		case splitsAtRules && isRule:
-			add(i)
-			start = i + 1
-		case !splitsAtRules && startsSection:
-			add(i)
-			start = i
+	m.eachBlock(func(b *mdparse.Block) {
+		if splitsAtRules && isSlideRule(b) {
+			endSlide()
+			return
 		}
-	}
-	add(len(doc.Blocks))
+		if !splitsAtRules && isSectionHeading(b) && b.Level <= 2 {
+			endSlide()
+		}
+		if !isContent(b) {
+			return
+		}
+		if open.first == 0 {
+			open.first = b.Start
+		}
+		open.last = b.End
+	})
+	endSlide()
 	return slides
 }
 
-func hasContent(blocks []mdparse.Block) bool {
-	for i := range blocks {
-		switch blocks[i].Kind {
-		case mdparse.KHidden, mdparse.KFrontMatter, mdparse.KModule, mdparse.KRefDef:
-		default:
-			return true
+func isContent(b *mdparse.Block) bool {
+	switch b.Kind {
+	case mdparse.KHidden, mdparse.KFrontMatter, mdparse.KModule, mdparse.KRefDef:
+		return false
+	}
+	return true
+}
+
+func (m *model) blocksOf(s slide) []mdparse.Block {
+	doc := m.book.Pages(m.book.PageAt(s.first), m.book.PageAt(s.last)+1)
+	var blocks []mdparse.Block
+	for _, b := range doc.Blocks {
+		if b.Start >= s.first && b.End <= s.last {
+			blocks = append(blocks, b)
 		}
 	}
-	return false
+	return blocks
 }
 
 func (m *model) present() {
-	slides := slidesOf(m.doc)
+	slides := m.findSlides()
 	if len(slides) == 0 {
 		m.say("There is nothing to show.")
 		return
 	}
 	m.slides = &slideshow{slides: slides}
-	here := m.current().block
+	here := m.current().start
 	for i, s := range slides {
-		if here >= s.from {
+		if here >= s.first {
 			m.slides.at = i
 		}
 	}
@@ -99,7 +119,7 @@ func (m *model) slideKey(k string) cmd {
 		s.move(len(s.slides))
 	default:
 		m.slides = nil
-		if line := m.doc.Blocks[s.slides[s.at].from].Start; m.sectionAt(line) != m.sectionAt(m.current().start) {
+		if line := s.slides[s.at].first; m.sectionAt(line) != m.sectionAt(m.current().start) {
 			m.gotoLine(line)
 		}
 	}
@@ -113,8 +133,8 @@ func (m *model) paintSlides() {
 	s, t := m.slides, m.t
 	room := max(min(m.w-8, maxProse), minRoom)
 	if s.lines == nil || s.w != m.w {
-		r := &renderer{doc: m.doc, t: t, room: room, wide: max(m.w-8, room), links: &m.links, opens: true}
-		s.w, s.lines = m.w, r.drawRange(s.slides[s.at].from, s.slides[s.at].to)
+		r := &renderer{book: m.book, t: t, room: room, wide: max(m.w-8, room), links: &m.links, opens: true}
+		s.w, s.lines = m.w, r.drawBlocks(m.blocksOf(s.slides[s.at]))
 		if len(s.lines) == 0 {
 			s.lines = []line{{}}
 		}

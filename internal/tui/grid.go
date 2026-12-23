@@ -103,7 +103,7 @@ func (m *model) sortGrid() {
 		keys := make([]sortKey, len(g.rows))
 		for i, cells := range g.rows {
 			if g.column < len(cells) {
-				keys[i] = newSortKey(mdparse.PlainText(cells[g.column], m.doc.Refs))
+				keys[i] = newSortKey(mdparse.PlainText(cells[g.column], m.book.Refs))
 			}
 		}
 		slices.SortStableFunc(g.order, func(a, b int) int {
@@ -166,10 +166,10 @@ func (m *model) gridKey(k string) cmd {
 			m.sortGrid()
 		}
 	case "y":
-		m.copy(mdparse.PlainText(g.cell(g.row, g.column), m.doc.Refs))
+		m.copy(mdparse.PlainText(g.cell(g.row, g.column), m.book.Refs))
 		m.say("Copied the cell.")
 	case "enter":
-		links := mdparse.Links(g.cell(g.row, g.column), m.doc.Refs)
+		links := mdparse.Links(g.cell(g.row, g.column), m.book.Refs)
 		if m.grid = nil; len(links) > 0 {
 			return m.openLinks(links)
 		}
@@ -283,7 +283,7 @@ func (m *model) paintWholeCell(r *renderer) {
 	g, t := m.grid, m.t
 	y := m.h - footRows - gridDetailRows
 	m.scr.put(0, y, text(strings.Repeat("─", m.w), style{fg: t.faint}), m.w)
-	name := mdparse.PlainText(g.header[g.column], m.doc.Refs)
+	name := mdparse.PlainText(g.header[g.column], m.book.Refs)
 	if name == "" {
 		name = fmt.Sprintf("Column %d", g.column+1)
 	}

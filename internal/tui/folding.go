@@ -1,23 +1,47 @@
 package tui
 
-import "redline/internal/mdparse"
+import (
+	"maps"
+	"strings"
+
+	"redline/internal/mdparse"
+)
+
+type folds struct {
+	changed        map[string]bool
+	sectionsClosed bool
+}
+
+const boxSlugMark = "+"
+
+func (f folds) isClosed(slug string, closedAtFirst bool) bool {
+	if closed, chosen := f.changed[slug]; chosen {
+		return closed
+	}
+	return closedAtFirst
+}
+
+func (f folds) isHeadingClosed(slug string, level int8) bool {
+	return f.isClosed(slug, f.sectionsClosed && level > 1)
+}
+
+func (f folds) anyHeadings() bool { return f.sectionsClosed || len(f.changed) > 0 }
 
 func (m *model) setFold(slug string, closed bool) {
-	if m.folds == nil {
-		m.folds = folds{}
+	if m.folds.changed == nil {
+		m.folds.changed = map[string]bool{}
 	}
-	m.folds[slug] = closed
+	m.folds.changed[slug] = closed
 }
 
 func (m *model) foldAt(it *item) (slug string, closed, ok bool) {
-	if it.block == noBlock || m.view != viewRead {
+	if it.block == nil || m.view != viewRead {
 		return "", false, false
 	}
-	b := &m.doc.Blocks[it.block]
-	if b.Kind == mdparse.KHeading && len(b.Path) == 0 {
-		return b.Slug, m.folds.isClosed(b.Slug, false), true
+	if isSectionHeading(it.block) {
+		return it.block.Slug, m.folds.isHeadingClosed(it.block.Slug, it.block.Level), true
 	}
-	slug, closedAtFirst, ok := foldOf(b)
+	slug, closedAtFirst, ok := foldOf(it.block)
 	return slug, m.folds.isClosed(slug, closedAtFirst), ok && it.row == 0
 }
 
@@ -25,55 +49,72 @@ func (m *model) toggleFold(it *item) bool {
 	slug, closed, ok := m.foldAt(it)
 	if ok {
 		m.setFold(slug, !closed)
+		m.outdateLines(it.start, m.endOfSection(it.start))
 		m.layout()
 	}
 	return ok
 }
 
+func (m *model) endOfSection(line int) int {
+	at := m.book.SectionAt(line)
+	if at < 0 {
+		return line
+	}
+	next := at + 1
+	for next < len(m.book.Sections) && m.book.Sections[next].Level > m.book.Sections[at].Level {
+		next++
+	}
+	return m.book.SectionEnd(next - 1)
+}
+
 func (m *model) toggleAllHeadings() {
-	anyOpen := false
-	headings := m.doc.Headings()
-	for _, i := range headings {
-		b := &m.doc.Blocks[i]
-		anyOpen = anyOpen || b.Level > 1 && !m.folds.isClosed(b.Slug, false)
+	reopened := false
+	for slug, closed := range m.folds.changed {
+		reopened = reopened || !closed && !strings.HasPrefix(slug, boxSlugMark)
 	}
-	for _, i := range headings {
-		if b := &m.doc.Blocks[i]; b.Level > 1 {
-			m.setFold(b.Slug, anyOpen)
-		}
-	}
+	m.folds.sectionsClosed = !m.folds.sectionsClosed || reopened
+	maps.DeleteFunc(m.folds.changed, func(slug string, _ bool) bool { return !strings.HasPrefix(slug, boxSlugMark) })
+	m.outdateLines(1, m.book.Lines.Len())
 	m.layout()
-	if anyOpen {
+	if m.folds.sectionsClosed {
 		m.say("Sections folded. Enter opens one, Z opens all.")
 		return
 	}
 	m.say("Sections open.")
 }
 
-func (m *model) unfoldAround(block int) {
-	if block == noBlock || m.view != viewRead {
+func (m *model) unfoldAround(b *mdparse.Block, line int) {
+	if m.view != viewRead {
 		return
 	}
 	changed := false
-	open := func(slug string, closedAtFirst bool) {
-		if m.folds.isClosed(slug, closedAtFirst) {
+	open := func(slug string, isClosed bool) {
+		if isClosed {
 			m.setFold(slug, false)
 			changed = true
 		}
 	}
-	for _, c := range m.doc.Blocks[block].Path {
-		if c.Kind == mdparse.CFold {
-			open(c.Box.Slug, c.Box.Closed)
+	if b != nil {
+		for _, c := range b.Path {
+			if c.Kind == mdparse.CFold {
+				open(c.Box.Slug, m.folds.isClosed(c.Box.Slug, c.Box.Closed))
+			}
 		}
 	}
-	level := int8(7)
-	for i := block - 1; i >= 0 && level > 1; i-- {
-		if b := &m.doc.Blocks[i]; b.Kind == mdparse.KHeading && len(b.Path) == 0 && b.Level < level {
-			level = b.Level
-			open(b.Slug, false)
+	if m.folds.anyHeadings() {
+		level := int8(7)
+		for i := m.book.SectionAt(line - 1); i >= 0 && level > 1; i-- {
+			s := &m.book.Sections[i]
+			if s.IsIntro || s.Level >= level {
+				continue
+			}
+			level = s.Level
+			slug := m.book.SlugOf(i)
+			open(slug, m.folds.isHeadingClosed(slug, level))
 		}
 	}
 	if changed {
+		m.outdateLines(1, m.book.Lines.Len())
 		m.layout()
 	}
 }

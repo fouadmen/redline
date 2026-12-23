@@ -81,28 +81,67 @@ func (m *model) setView(v viewMode) {
 	m.gotoLine(line)
 	if v == viewDiff {
 		m.cur = -1
-		m.jumpChange(1)
+		m.jumpToChange(1)
 		m.cur = max(m.cur, 0)
 		m.msg = ""
 	}
 }
 
-func (m *model) jumpChange(dir int) {
-	m.jump(dir, "change", func(it *item) bool {
-		if m.view != viewDiff {
-			return it.changed
-		}
-		return it.comment == nil && it.prepared != nil && it.prepared.words != "" && slices.ContainsFunc(m.hunks, func(h review.Hunk) bool { return h.Touches(it.start, it.end) })
+func (m *model) jumpToChange(dir int) {
+	if m.view != viewDiff {
+		m.jumpAmongLines(dir, "change", len(m.hunks), func(i int) int { return max(m.hunks[i].Start, 1) })
+		return
+	}
+	m.jumpAmongItems(dir, "change", func(it *item) bool {
+		isText := it.comment == nil && it.prepared != nil && it.prepared.words != ""
+		return isText && slices.ContainsFunc(m.hunks, func(h review.Hunk) bool { return h.Touches(it.start, it.end) })
 	})
+}
+
+func (m *model) goToComment(c *review.Comment) {
+	m.openLine(c.End)
+	i := slices.IndexFunc(m.items, func(it item) bool { return it.comment != nil && it.comment.ID == c.ID })
+	if i >= 0 {
+		m.selectItem(i, true)
+	}
+}
+
+func (m *model) jumpToComment(dir int) {
+	comments := m.newPlacer().comments
+	if len(comments) == 0 {
+		m.say("No comment here.")
+		return
+	}
+	it := m.current()
+	next := 0
+	if it.comment != nil {
+		next = slices.IndexFunc(comments, func(c *review.Comment) bool { return c.ID == it.comment.ID }) + dir
+	} else {
+		for next < len(comments) && comments[next].End < it.start {
+			next++
+		}
+		if dir < 0 {
+			next--
+		}
+	}
+	wrapped := next < 0 || next >= len(comments)
+	m.goToComment(comments[(next+len(comments))%len(comments)])
+	m.sayWhenWrapped(wrapped, dir, "comment")
+}
+
+func (m *model) jumpToHeading(dir int) {
+	m.jumpAmongLines(dir, "heading", len(m.book.Sections), m.sectionStart)
 }
 
 func (m *model) outline() {
 	var cs []choice
 	cur := m.sectionAt(m.current().start)
-	for i, s := range m.sections {
+	for i := range m.book.Sections {
+		s := &m.book.Sections[i]
+		start, end := m.sectionStart(i), m.book.SectionEnd(i)
 		open := 0
 		for _, c := range m.rev.Open() {
-			if c.Start >= s.start && c.Start <= s.end {
+			if c.Start >= start && c.Start <= end {
 				open++
 			}
 		}
@@ -114,9 +153,8 @@ func (m *model) outline() {
 		if open > 0 {
 			detail = fmt.Sprintf("● %d", open)
 		}
-		line := s.start
-		cs = append(cs, choice{title: mark + strings.Repeat("  ", s.level-1) + s.title, detail: detail, st: st,
-			do: func() cmd { m.gotoLine(line); return nil }})
+		cs = append(cs, choice{title: mark + strings.Repeat("  ", int(s.Level)-1) + m.book.Title(i), detail: detail, st: st,
+			do: func() cmd { m.gotoLine(start); return nil }})
 	}
 	if len(cs) == 0 {
 		m.say("This file has no headings.")
@@ -144,13 +182,10 @@ func (m *model) listComments() {
 		cs = append(cs, choice{title: title, detail: fmt.Sprintf("%s · line %d", c.ID, c.Start), st: st, do: func() cmd {
 			if c.Resolved && m.hideResolved {
 				m.hideResolved = false
+				m.outdateComments()
 				m.layout()
 			}
-			for i, it := range m.items {
-				if it.comment != nil && it.comment.ID == c.ID {
-					m.selectItem(i, true)
-				}
-			}
+			m.goToComment(c)
 			return nil
 		}})
 	}
@@ -184,8 +219,8 @@ func (m *model) jumpList() {
 		spots = append(spots, spot{line, choice{title: text, detail: fmt.Sprintf("%s · line %d", kind, line), st: st,
 			do: func() cmd { m.gotoLine(line); return nil }}})
 	}
-	for _, s := range m.sections {
-		add(s.start, style{attr: bold}, "heading", strings.Repeat("  ", s.level-1)+s.title)
+	for i := range m.book.Sections {
+		add(m.sectionStart(i), style{attr: bold}, "heading", strings.Repeat("  ", int(m.book.Sections[i].Level)-1)+m.book.Title(i))
 	}
 	for _, c := range m.rev.Open() {
 		text := c.Body
@@ -199,7 +234,7 @@ func (m *model) jumpList() {
 		if strings.TrimSpace(text) == "" {
 			text = "removed: " + strings.Join(h.Old, " ")
 		}
-		add(min(max(h.Start, 1), max(len(m.doc.Lines), 1)), style{fg: m.t.amber}, "change", "▎ "+strings.TrimSpace(text))
+		add(min(max(h.Start, 1), max(m.book.Lines.Len(), 1)), style{fg: m.t.amber}, "change", "▎ "+strings.TrimSpace(text))
 	}
 	for _, f := range m.lint {
 		add(f.Line, style{fg: m.t.amber}, "problem", "⚠ "+f.Msg)
@@ -234,11 +269,11 @@ func (m *model) linksOf(it *item) []mdparse.Link {
 	case it.table != nil:
 		var links []mdparse.Link
 		for _, cell := range it.table.rows[it.row] {
-			links = append(links, mdparse.Links(cell, m.doc.Refs)...)
+			links = append(links, mdparse.Links(cell, m.book.Refs)...)
 		}
 		return links
-	case it.block != noBlock && m.view == viewRead:
-		return m.doc.BlockLinks(m.doc.Blocks[it.block])
+	case it.block != nil && m.view == viewRead:
+		return m.book.BlockLinks(*it.block)
 	}
 	return nil
 }
@@ -266,11 +301,11 @@ func (m *model) linkTitle(l mdparse.Link) string {
 	if !isNote {
 		return l.Text
 	}
-	from, to := m.doc.NoteBlocks(label)
-	if from == to {
+	blocks := m.book.NoteBlocks(label)
+	if len(blocks) == 0 {
 		return "Note " + label
 	}
-	return "Note " + label + ": " + m.doc.PlainOf(m.doc.Blocks[from])
+	return "Note " + label + ": " + m.book.PlainOf(blocks[0])
 }
 
 func linkDetail(l mdparse.Link) string {
@@ -312,7 +347,7 @@ func (m *model) openOutside(name string, opener *exec.Cmd) cmd {
 
 func (m *model) follow(link string) cmd {
 	if label, ok := strings.CutPrefix(link, mdparse.NoteURL); ok {
-		m.goInside(m.doc.Refs.Notes[label].Line)
+		m.goInside(m.book.Refs.Notes[label].Line)
 		return nil
 	}
 	if page, ok := strings.CutPrefix(link, mdparse.WikiURL); ok {
@@ -332,7 +367,7 @@ func (m *model) follow(link string) cmd {
 		return m.openOutside(link, opener)
 	}
 	if t.Path == "" || t.Path == m.path {
-		if line := review.FindAnchor(m.doc, t.Anchor); line > 0 {
+		if line := review.FindAnchor(m.book, t.Anchor); line > 0 {
 			m.goInside(line)
 		} else {
 			m.say("There is no heading #%s in this file.", t.Anchor)
@@ -355,7 +390,7 @@ func (m *model) follow(link string) cmd {
 		return m.editFile(t.Path, 1)
 	default:
 		if m.try(m.visit(t.Path, 1)); m.path == review.Canon(t.Path) && t.Anchor != "" {
-			if line := review.FindAnchor(m.doc, t.Anchor); line > 0 {
+			if line := review.FindAnchor(m.book, t.Anchor); line > 0 {
 				m.gotoLine(line)
 			} else {
 				m.say("There is no heading #%s in this file.", t.Anchor)

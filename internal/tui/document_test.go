@@ -28,17 +28,17 @@ func TestLongFileShowsAtOnce(t *testing.T) {
 	}
 	press(m, "j", "j")
 	work(m)
-	if m.partial || len(m.sections) != 800 || m.cur != 2 {
-		t.Errorf("partial=%v, %d sections, cursor %d", m.partial, len(m.sections), m.cur)
+	if m.partial || len(m.book.Sections) != 800 || m.cur != 2 {
+		t.Errorf("partial=%v, %d sections, cursor %d", m.partial, len(m.book.Sections), m.cur)
 	}
 	m = start()
 	press(m, "G")
-	if it := m.current(); m.partial || !strings.Contains(m.wordsIn(it.unit), "the very end") {
-		t.Errorf("G went to %q", m.wordsIn(it.unit))
+	if it := m.current(); m.partial || !strings.Contains(m.newRenderer().wordsIn(it.unit), "the very end") {
+		t.Errorf("G went to %q", m.newRenderer().wordsIn(it.unit))
 	}
 	work(m)
-	if it := m.current(); !strings.Contains(m.wordsIn(it.unit), "the very end") {
-		t.Errorf("then moved to %q", m.wordsIn(it.unit))
+	if it := m.current(); !strings.Contains(m.newRenderer().wordsIn(it.unit), "the very end") {
+		t.Errorf("then moved to %q", m.newRenderer().wordsIn(it.unit))
 	}
 	m = start()
 	press(m, "j", "c", "?why", "enter")

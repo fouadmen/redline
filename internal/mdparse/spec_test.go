@@ -32,6 +32,16 @@ func specCases(t testing.TB, file string) []specCase {
 	return cs
 }
 
+func beforeHTML(source string) *Doc {
+	b := &Book{Lines: NewText(source), Refs: &Refs{Links: map[string]Ref{}, Notes: map[string]Note{}, Vars: map[string]string{}}}
+	p := b.newParser(&pageStart{})
+	for ; p.hasLine(p.lineIndex); p.lineIndex++ {
+		p.readLine(p.source(p.lineIndex))
+	}
+	p.closeTo(0)
+	return &Doc{b, p.blocks}
+}
+
 func asHTML(d *Doc) string {
 	var b strings.Builder
 	var open []Cont
@@ -317,7 +327,7 @@ func TestSpec(t *testing.T) {
 	for _, file := range []string{"commonmark", "gfm"} {
 		for _, c := range specCases(t, "testdata/"+file+".json") {
 			name := fmt.Sprintf("%s %d", file, c.N)
-			got, want := canon(asHTML(parseBlocks(c.MD, false))), canon(ExpandTabs(c.HTML))
+			got, want := canon(asHTML(beforeHTML(c.MD))), canon(ExpandTabs(c.HTML))
 			if strings.Contains(c.HTML, "<pre>") {
 				squeeze := func(s string) string { return reGap.ReplaceAllString(s, " ") }
 				if strings.Contains(c.MD, "\t") {

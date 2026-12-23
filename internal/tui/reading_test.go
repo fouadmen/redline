@@ -15,9 +15,9 @@ func TestSpaceReadsEverything(t *testing.T) {
 			break
 		}
 	}
-	for i, s := range m.sections {
+	for i := range m.book.Sections {
 		if !m.isRead(i) {
-			t.Errorf("%s is unread", s.title)
+			t.Errorf("%s is unread", m.book.Title(i))
 		}
 	}
 	press(m, "g", "]", "u")

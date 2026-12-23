@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"redline/internal/mdparse"
 )
 
 func TestLint(t *testing.T) {
@@ -34,7 +32,7 @@ func TestLint(t *testing.T) {
 		"TODO",
 	}, "\n")
 	got := ""
-	for _, f := range Lint(filepath.Join(dir, "a.md"), mdparse.Parse(src)) {
+	for _, f := range Lint(filepath.Join(dir, "a.md"), openText(src)) {
 		got += fmt.Sprintf("%d %s\n", f.Line, f.Msg)
 	}
 	want := `2 heading jumps from level 1 to 3

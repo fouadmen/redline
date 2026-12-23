@@ -16,118 +16,6 @@ func capitalize(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
-func (m *model) card(r *renderer, c *review.Comment, w int) []line {
-	wr := r.wrapper()
-	t := m.t
-	w = max(w, minRoom)
-	if c.Resolved {
-		words := strings.Join(strings.Fields(c.Body), " ")
-		if n := len(c.Replies); n > 0 {
-			words += " ↳ " + strings.Join(strings.Fields(c.Replies[n-1].Body), " ")
-		}
-		all := wr.wrap([]span{{"✓ " + c.ID + " resolved  " + words, style{fg: t.note}}}, fixed(1<<20))[0]
-		return []line{text(cut(all.String(), w), style{fg: t.note})}
-	}
-	ink := t.severity(c.Severity)
-	bg := color(0)
-	if !t.plain {
-		bg = t.ground.mix(ink, 0.09)
-	}
-	var out []line
-	put := func(ps ...span) {
-		for _, l := range wr.wrap(ps, fixed(w-3)) {
-			full := text("▍", style{fg: ink, bg: bg})
-			full.add(" ", style{bg: bg})
-			for _, s := range l.spans {
-				if s.st.bg == 0 {
-					s.st.bg = bg
-				}
-				full.add(s.text, s.st)
-			}
-			full.add(strings.Repeat(" ", max(w-full.w, 0)), style{bg: bg})
-			out = append(out, full)
-		}
-	}
-	body := func(lead []span, s string) {
-		for i, l := range strings.Split(s, "\n") {
-			if i > 0 {
-				lead = append(lead, span{"\n", style{}})
-			}
-			lead = append(lead, r.inline(l, style{fg: t.text})...)
-		}
-		put(lead...)
-	}
-
-	kind := c.Severity
-	if c.Suggest != nil && c.Body == "" {
-		kind = "suggestion"
-	}
-	meta := "  " + c.ID
-	if c.Author != review.You {
-		meta += " by " + c.Author
-	}
-	if c.End > c.Start {
-		meta += fmt.Sprintf(", lines %d-%d", c.Start, c.End)
-	} else {
-		meta += fmt.Sprintf(", line %d", c.Start)
-	}
-	if age := review.Age(c.At); age != "now" {
-		meta += ", " + age
-	}
-	if !c.Sent {
-		meta += ", not sent yet"
-	} else if c.Author == review.You {
-		meta += ", sent"
-	}
-	put(span{capitalize(kind), style{fg: ink, attr: bold}}, span{meta, style{fg: t.note}})
-
-	now := c.Quote
-	if c.Anchor != "" {
-		now = c.Anchor
-	}
-	applied := c.Suggest != nil && now == *c.Suggest && c.Anchor != ""
-	switch {
-	case c.Lost:
-		quote, _, more := strings.Cut(now, "\n")
-		if more {
-			quote += " …"
-		}
-		put(span{"⚠ This text is gone from the file: ", style{fg: t.amber}}, span{quote, style{fg: t.muted}})
-	case applied:
-		put(span{"✓ The suggestion is in the file now.", style{fg: t.green}})
-	case c.Anchor != "":
-		put(span{"The text changed since this comment.", style{fg: t.note, attr: italic}})
-	}
-	if c.Body != "" {
-		body(nil, c.Body)
-	}
-	if c.Suggest != nil && !applied {
-		var ps []span
-		for _, op := range review.WordDiff(now, *c.Suggest) {
-			words, st := strings.Join(op.Text, ""), style{fg: t.muted}
-			switch op.Kind {
-			case review.Added:
-				st = style{fg: t.green}
-			case review.Removed:
-				st = style{fg: t.red.mix(t.ground, 0.2), attr: strike}
-				if words == now && *c.Suggest != "" {
-					words += "\n"
-				}
-			}
-			ps = append(ps, span{words, st})
-		}
-		put(ps...)
-	}
-	for _, p := range c.Replies {
-		who := style{fg: t.link, attr: bold}
-		if p.Author == review.You {
-			who.fg = t.muted
-		}
-		body([]span{{"↳ " + p.Author + "  ", who}}, p.Body)
-	}
-	return out
-}
-
 func (m *model) paint() {
 	t, s := m.t, &m.scr
 	base := style{fg: t.text, bg: t.ground}
@@ -176,7 +64,7 @@ func (m *model) paintBody(h int) {
 	top := m.shownTop()
 	lo, hi := m.selectedItems()
 	here := m.sectionAt(m.items[m.cur].start)
-	start, _ := slices.BinarySearch(m.maxBottomThroughItem, top+1)
+	start, _ := slices.BinarySearch(m.lowestThroughItem, int32(top+1-m.items[0].off))
 	for i := start; i < len(m.items); i++ {
 		it := &m.items[i]
 		m.paintBars(it, top, h)
@@ -192,7 +80,7 @@ func (m *model) paintBody(h int) {
 		from, to := max(y0, headRows), min(y0+it.height(), headRows+h)
 		if rows := int(it.imageRows); rows > 0 && !m.isCovered() && m.treeEdge() <= x {
 			if bottom := min(to, y0+rows); bottom > from {
-				m.paintPicture(m.pictures[it.block], x+(m.room-int(it.imageCols))/2, y0, from, bottom)
+				m.paintPicture(m.pictures[it.block.Start], x+(m.room-int(it.imageCols))/2, y0, from, bottom)
 			}
 		}
 		end := max(it.w, m.room)
@@ -204,7 +92,7 @@ func (m *model) paintBody(h int) {
 			s.put(x, y, lineAt(y-y0), m.w-2)
 		}
 		if i >= lo && i <= hi {
-			if i > lo && it.gap > 0 && m.selectionAnchor != noSelection {
+			if i > lo && it.gap > 0 && m.isSelecting() {
 				from = max(from-int(it.gap), headRows)
 			}
 			if !t.plain {
@@ -241,10 +129,10 @@ func (m *model) isCovered() bool { return m.help || m.pick != nil || m.glance !=
 
 func (m *model) paintBars(it *item, top, h int) {
 	from, to := max(it.off-int(it.gap), top), min(it.off, top+h)
-	if from >= to || it.block == noBlock || it.blockAbove == noBlock {
+	if from >= to || it.block == nil || it.above == nil {
 		return
 	}
-	bars := m.newRenderer().barsBetween(&m.doc.Blocks[it.blockAbove], &m.doc.Blocks[it.block])
+	bars := m.newRenderer().barsBetween(it.above, it.block)
 	for y := from; y < to; y++ {
 		m.scr.put(m.col, headRows+y-top, bars, m.w-2)
 	}
@@ -267,10 +155,10 @@ func (m *model) fade(f float64) func(*style) {
 
 func (m *model) railTop() int {
 	h := m.bodyHeight() - 2
-	if len(m.sections) <= h {
+	if len(m.book.Sections) <= h {
 		return 0
 	}
-	return min(max(m.sectionAt(m.current().start)-h/2, 0), len(m.sections)-h)
+	return min(max(m.sectionAt(m.current().start)-h/2, 0), len(m.book.Sections)-h)
 }
 
 func (m *model) paintRail(h int) {
@@ -286,8 +174,8 @@ func (m *model) paintRail(h int) {
 		}
 	}
 	first := m.railTop()
-	for i := first; i < len(m.sections) && i-first < h-2; i++ {
-		sec := m.sections[i]
+	for i := first; i < len(m.book.Sections) && i-first < h-2; i++ {
+		sec := &m.book.Sections[i]
 		y := headRows + 1 + i - first
 		st := style{fg: t.muted}
 		mark := style{fg: t.faint}
@@ -299,9 +187,9 @@ func (m *model) paintRail(h int) {
 			st, sign, mark.fg = style{fg: t.gold, attr: bold}, "◆", t.gold
 		}
 		s.put(m.rail, y, text(sign, mark), m.w)
-		indent := min(max(sec.level-1, 0), 4)
+		indent := min(max(int(sec.Level)-1, 0), 4)
 		room := w - 3 - indent
-		s.put(m.rail+2+indent, y, text(cut(clean(sec.title), room), st), m.w)
+		s.put(m.rail+2+indent, y, text(cut(clean(m.book.Title(i)), room), st), m.w)
 		if sev := open[i]; sev != "" {
 			s.put(m.rail+w-1, y, text("●", style{fg: t.severity(sev)}), m.w)
 		}
@@ -323,14 +211,11 @@ func (m *model) paintMap(h int) {
 		}
 		s.put(m.w-1, y, text(ch, st), m.w)
 	}
-	for _, i := range m.marks {
-		it := &m.items[i]
-		switch {
-		case it.comment != nil:
-			s.put(m.w-1, at(it.off), text("●", style{fg: t.severity(it.comment.Severity)}), m.w)
-		case it.changed:
-			s.put(m.w-1, at(it.off), text("▐", style{fg: t.amber}), m.w)
-		}
+	for _, h := range m.hunks {
+		s.put(m.w-1, at(m.rowOfLine(max(h.Start, 1))), text("▐", style{fg: t.amber}), m.w)
+	}
+	for _, c := range m.rev.Open() {
+		s.put(m.w-1, at(m.rowOfLine(c.End)), text("●", style{fg: t.severity(c.Severity)}), m.w)
 	}
 }
 
@@ -351,7 +236,7 @@ func (m *model) paintHeader() {
 	var chips []chipped
 	spare := 0
 	chip := func(words string, st style) { chips = append(chips, chipped{text(words, st), spare}) }
-	n, read := len(m.sections), m.readSections
+	n, read := len(m.book.Sections), m.readSections
 	switch m.view {
 	case viewSource:
 		chip("Source", style{fg: t.link, attr: bold})
@@ -361,7 +246,11 @@ func (m *model) paintHeader() {
 	spare = 2
 	if m.query != "" && m.search == nil {
 		at, of := m.matchPosition()
-		chip(fmt.Sprintf("/%s %d of %d", clean(m.query), at, of), style{fg: t.link})
+		position := fmt.Sprintf("%d of %d", at, of)
+		if !m.matches.complete {
+			position = "…"
+		}
+		chip("/"+clean(m.query)+" "+position, style{fg: t.link})
 	}
 	spare = 4
 	if n > 0 && read > 0 && read < n {
@@ -391,7 +280,7 @@ func (m *model) paintHeader() {
 	}
 	spare = 2
 	if len(m.lint) > 0 && !m.hideLint {
-		chip(fmt.Sprintf("⚠ %d", len(m.lint)), style{fg: t.amber})
+		chip("⚠ "+m.findingCount(), style{fg: t.amber})
 	}
 	spare = 1
 	switch m.hash {
@@ -440,7 +329,7 @@ func (m *model) paintHeader() {
 	left.add(pos, style{fg: t.muted})
 	if i := m.sectionAt(m.items[m.cur].start); i >= 0 && m.rail < 0 {
 		if rest := m.w - right.w - left.w - 6; rest > 14 {
-			left.add("   "+cut(clean(m.sections[i].title), rest-1), style{fg: t.muted, attr: italic})
+			left.add("   "+cut(clean(m.book.Title(i)), rest-1), style{fg: t.muted, attr: italic})
 		}
 	}
 	s.put(0, 0, left, max(m.w-right.w-2, 10))
@@ -509,9 +398,9 @@ func (m *model) paintFooter() {
 		hs = []hint{{"↑↓", "move"}, {"enter", "open"}, {"esc", "clear"}}
 	case m.tree != nil && m.tree.focus:
 		hs = []hint{{"enter", "open"}, {"j k", "move"}, {"h l", "fold"}, {"/", "filter"}, {"esc", "read"}, {"f", "hide"}}
-	case m.selectionAnchor != noSelection && m.path == "":
+	case m.isSelecting() && m.path == "":
 		hs = []hint{{"y", "copy selection"}, {"esc", "clear"}}
-	case m.selectionAnchor != noSelection:
+	case m.isSelecting():
 		hs = []hint{{"c", "comment on the range"}, {"s", "suggest"}, {"J/K", "grow or shrink"}, {"esc", "clear"}}
 	case it.comment != nil && it.comment.Resolved:
 		hs = []hint{{"x", "reopen"}, {"enter", "reply"}, {"d", "delete"}, {"h", "hide resolved"}}

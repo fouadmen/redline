@@ -73,6 +73,7 @@ func TestExtensions(t *testing.T) {
 		{"toml", "+++\ntitle = \"x\"\n+++\ntext", "front matter toml:title = \"x\"\nparagraph text"},
 		{"html details", "<details>\n<summary>S <b>b</b></summary>\n\n- x\n\n</details>\n\nafter", "hidden\n{fold:details-} title S <b>b</b>\n{fold:details-}- list item x\nhidden\nparagraph after"},
 		{"html details open", "<details open><summary>S</summary>text *x*</details>", "{fold:details} title S\n{fold:details} paragraph text \\*x\\*"},
+		{"details around a list", "<details>\n\n- a\n- b\n\n</details>", "hidden\n{fold:details-} title Details\n{fold:details-}- list item a\n{fold:details-}- list item b\nhidden"},
 		{"html header", "<div align=\"center\">\n\n# Name\n\n<img src=\"a.png\" width=10>\n\n</div>\n\nafter", "hidden\nheading Name (centered)\nparagraph <img src=\"a.png\" width=10> (centered)\nhidden\nparagraph after"},
 		{"html heading", "<h1 align=\"center\">\n  <img src=\"x.svg\"><br>\n  Name\n</h1>", "hidden\nheading <img src=\"x.svg\"><br> Name (centered)\nhidden"},
 		{"html list", "<ul>\n<li>one</li>\n<li>two\n<ol start=3><li>in</ol></li>\n</ul>", "hidden\n- list item one\n- list item two\n_3. list item in\nhidden"},

@@ -179,7 +179,7 @@ func printJSON(v any) error {
 	return enc.Encode(v)
 }
 
-func load(file string) (*review.Review, *mdparse.Doc, string, error) {
+func load(file string) (*review.Review, *mdparse.Book, string, error) {
 	src, err := os.ReadFile(file)
 	if err != nil {
 		return nil, nil, "", err
@@ -188,7 +188,7 @@ func load(file string) (*review.Review, *mdparse.Doc, string, error) {
 	if err != nil {
 		return nil, nil, "", err
 	}
-	d := mdparse.ParseFile(file, string(src))
+	d := mdparse.Open(file, string(src))
 	r.Sync(d)
 	return r, d, string(src), nil
 }
@@ -207,8 +207,8 @@ func add(file, lines, text string) error {
 	if m[2] != "" {
 		end, _ = strconv.Atoi(m[2])
 	}
-	if start < 1 || end < start || end > len(d.Lines) {
-		return fmt.Errorf("lines %s are not in the file, it has %d", lines, len(d.Lines))
+	if start < 1 || end < start || end > d.Lines.Len() {
+		return fmt.Errorf("lines %s are not in the file, it has %d", lines, d.Lines.Len())
 	}
 	if strings.TrimSpace(text) == "" {
 		return errors.New("the comment is empty")
@@ -249,9 +249,12 @@ func blocks(file string) error {
 		Text  string `json:"text"`
 	}
 	out := []block{}
-	for _, b := range d.Blocks {
-		text := []rune(strings.Join(strings.Fields(d.PlainOf(b)), " "))
-		out = append(out, block{fmt.Sprintf("%d-%d", b.Start, b.End), b.Kind.String(), string(text[:min(len(text), 120)])})
+	for page := range d.PageCount() {
+		doc := d.Pages(page, page+1)
+		for _, b := range doc.Blocks {
+			text := []rune(strings.Join(strings.Fields(doc.PlainOf(b)), " "))
+			out = append(out, block{fmt.Sprintf("%d-%d", b.Start, b.End), b.Kind.String(), string(text[:min(len(text), 120)])})
+		}
 	}
 	return printJSON(map[string]any{"blocks": out})
 }

@@ -6,15 +6,6 @@ import (
 	"redline/internal/mdparse"
 )
 
-type folds map[string]bool
-
-func (f folds) isClosed(slug string, closedAtFirst bool) bool {
-	if closed, chosen := f[slug]; chosen {
-		return closed
-	}
-	return closedAtFirst
-}
-
 func (r *renderer) isClosed(slug string, closedAtFirst bool) bool {
 	return !r.opens && r.folds.isClosed(slug, closedAtFirst)
 }

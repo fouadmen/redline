@@ -68,8 +68,16 @@ type Review struct {
 }
 
 func Hash(s string) string {
-	h := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(h[:8])
+	const atOnce = 32 << 10
+	hash := sha256.New()
+	buffer := make([]byte, 0, min(len(s), atOnce))
+	for s != "" {
+		n := min(len(s), atOnce)
+		buffer = append(buffer[:0], s[:n]...)
+		_, _ = hash.Write(buffer)
+		s = s[n:]
+	}
+	return hex.EncodeToString(hash.Sum(nil)[:8])
 }
 
 func Canon(path string) string {
@@ -224,13 +232,13 @@ func Mark(severity string) string {
 	return ""
 }
 
-func (r *Review) Add(d *mdparse.Doc, start, end int, author, text string, suggest *string) *Comment {
+func (r *Review) Add(d *mdparse.Book, start, end int, author, text string, suggest *string) *Comment {
 	sev, body := ParseSeverity(text)
 	c := &Comment{
 		ID: "c" + strconv.Itoa(max(r.Next, 1)), Severity: sev, Body: body, Suggest: suggest,
 		Author: author, At: time.Now(), Start: start, End: end,
-		Quote:   strings.Join(d.Lines[start-1:end], "\n"),
-		Heading: d.SectionPath(d.BlockAt(start)),
+		Quote:   strings.Clone(d.Lines.Join(start-1, end)),
+		Heading: d.SectionPath(start),
 		Sent:    author != You,
 	}
 	r.Next = max(r.Next, 1) + 1
@@ -297,7 +305,7 @@ func same(a, b *string) bool { return a == b || a != nil && b != nil && *a == *b
 
 const minSimilar = 0.5
 
-func (r *Review) Sync(d *mdparse.Doc) bool {
+func (r *Review) Sync(d *mdparse.Book) bool {
 	changed := false
 	for _, c := range r.Comments {
 		start, end, ok := Locate(d, c.Start, c.End, c.Quote, c.Anchor)
@@ -305,7 +313,7 @@ func (r *Review) Sync(d *mdparse.Doc) bool {
 		if !ok {
 			continue
 		}
-		anchor := strings.Join(d.Lines[start-1:end], "\n")
+		anchor := strings.Clone(d.Lines.Join(start-1, end))
 		if anchor == c.Quote {
 			anchor = ""
 		}
@@ -317,40 +325,59 @@ func (r *Review) Sync(d *mdparse.Doc) bool {
 	return changed
 }
 
-func Locate(d *mdparse.Doc, start, end int, versions ...string) (int, int, bool) {
+func Locate(d *mdparse.Book, start, end int, versions ...string) (int, int, bool) {
 	text := ""
 	for _, v := range versions {
 		if strings.TrimSpace(v) == "" {
 			continue
 		}
 		text = v
-		want := strings.Split(v, "\n")
-		best := -1
-		for i := 0; i+len(want) <= len(d.Lines); i++ {
-			if slices.Equal(d.Lines[i:i+len(want)], want) && (best < 0 || abs(i+1-start) < abs(best+1-start)) {
-				best = i
-			}
-		}
-		if best >= 0 {
-			return best + 1, best + len(want), true
+		if at, ok := d.Lines.Nearest(v, start-1); ok {
+			return at + 1, at + 1 + strings.Count(v, "\n"), true
 		}
 	}
+	return locateSimilar(d, start, end, text)
+}
 
-	want, n := words(text), end-start+1
+const (
+	longestWordsTried = 8
+	linesAlwaysTried  = 5000
+)
+
+func locateSimilar(d *mdparse.Book, start, end int, text string) (int, int, bool) {
+	want, height := words(text), end-start+1
+	telling := longestWords(want, longestWordsTried)
+	isLarge := d.Lines.Len() > linesAlwaysTried
 	best, from, to := 0.0, start, end
-	try := func(a, b int) {
-		s := similar(want, words(strings.Join(d.Lines[a-1:b], "\n")))
-		if s > best || s == best && abs(a-start) < abs(from-start) {
-			best, from, to = s, a, b
+	try := func(first, last int) {
+		candidate := d.Lines.Join(first-1, last)
+		if isLarge && !holdsAny(candidate, telling) {
+			return
+		}
+		score := similar(want, words(candidate))
+		if score > best || score == best && abs(first-start) < abs(from-start) {
+			best, from, to = score, first, last
 		}
 	}
-	for _, b := range d.Blocks {
-		try(b.Start, b.End)
+	for page := range d.PageCount() {
+		for _, b := range d.Pages(page, page+1).Blocks {
+			try(b.Start, b.End)
+		}
 	}
-	for a := 1; a+n-1 <= len(d.Lines); a++ {
-		try(a, a+n-1)
+	for first := 1; first+height-1 <= d.Lines.Len(); first++ {
+		try(first, first+height-1)
 	}
 	return from, to, best >= minSimilar
+}
+
+func longestWords(all []string, count int) []string {
+	sorted := slices.Clone(all)
+	slices.SortStableFunc(sorted, func(a, b string) int { return len(b) - len(a) })
+	return sorted[:min(count, len(sorted))]
+}
+
+func holdsAny(text string, words []string) bool {
+	return slices.ContainsFunc(words, func(w string) bool { return strings.Contains(text, w) })
 }
 
 func abs(n int) int { return max(n, -n) }

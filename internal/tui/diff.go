@@ -8,18 +8,19 @@ import (
 	"redline/internal/review"
 )
 
-func (r *renderer) source() []unit {
-	units := make([]unit, len(r.doc.Lines))
-	const linesPerChunk = 2048
-	inParallel((len(units)+linesPerChunk-1)/linesPerChunk, func(chunk int) {
-		for i := chunk * linesPerChunk; i < min((chunk+1)*linesPerChunk, len(units)); i++ {
-			units[i] = unit{start: i + 1, end: i + 1, block: noBlock, rows: countRows(clean(r.sourceLine(i+1)), fixed(r.sourceRoom())), w: r.room}
-		}
-	})
+func (r *renderer) sourceUnits(first, last int) []unit {
+	units := make([]unit, 0, last-first+1)
+	reader := r.book.Lines.Reader()
+	for number := first; number <= last; number++ {
+		rows := countRows(clean(mdparse.ExpandTabs(reader.At(number-1))), fixed(r.sourceRoom()))
+		units = append(units, unit{start: number, end: number, rows: rows, w: r.room})
+	}
 	return units
 }
 
-func (r *renderer) sourceLine(number int) string { return mdparse.ExpandTabs(r.doc.Lines[number-1]) }
+func (r *renderer) sourceLine(number int) string {
+	return mdparse.ExpandTabs(r.book.Lines.At(number - 1))
+}
 
 func joinExpanded(lines []string) string {
 	expanded := make([]string, len(lines))
@@ -29,7 +30,7 @@ func joinExpanded(lines []string) string {
 	return strings.Join(expanded, "\n")
 }
 
-func (r *renderer) lineNumberWidth() int { return len(fmt.Sprint(len(r.doc.Lines))) }
+func (r *renderer) lineNumberWidth() int { return len(fmt.Sprint(r.book.Lines.Len())) }
 func (r *renderer) sourceRoom() int      { return max(r.room-r.lineNumberWidth()-2, minRoom) }
 
 func (r *renderer) drawSourceLine(number int) []line {
@@ -38,13 +39,17 @@ func (r *renderer) drawSourceLine(number int) []line {
 
 func (r *renderer) highlightSource(number int) []span {
 	l := r.sourceLine(number)
-	if b := r.doc.BlockAt(number); b >= 0 {
-		block := &r.doc.Blocks[b]
-		if block.Kind == mdparse.KCode && number > block.Start && number < block.End {
-			return []span{{l, style{fg: r.t.str}}}
-		}
+	if r.isInsideListing(number) {
+		return []span{{l, style{fg: r.t.str}}}
 	}
 	return markdownLines([]string{l}, r.t)[0]
+}
+
+func (r *renderer) isInsideListing(number int) bool {
+	if r.listingAt == nil {
+		return false
+	}
+	return r.listingAt(number)
 }
 
 func (r *renderer) numberedLines(number int, ps []span) []line {
@@ -57,7 +62,7 @@ func (r *renderer) numberedLines(number int, ps []span) []line {
 func (r *renderer) diffUnit(start, end int, ps []span) unit {
 	words, _ := joinSpans(ps)
 	lines := r.numberedLines(start, ps)
-	return unit{start: start, end: end, block: noBlock, rows: len(lines), w: widest(lines), prepared: &preparedLines{lines, words}}
+	return unit{start: start, end: end, rows: len(lines), w: widest(lines), prepared: &preparedLines{lines, words}}
 }
 
 const context = 2
@@ -70,7 +75,7 @@ func (r *renderer) diff(hunks []review.Hunk) []unit {
 		ins.bg = t.ground.mix(t.green, 0.14)
 	}
 	var out []unit
-	at, total := 1, len(r.doc.Lines)
+	at, total := 1, r.book.Lines.Len()
 	same := func(to int, after, before bool) {
 		from := at
 		head, tail := from, to
@@ -86,7 +91,7 @@ func (r *renderer) diff(hunks []review.Hunk) []unit {
 		for ; at < to; at++ {
 			if at == head && tail > head {
 				l := text(fmt.Sprintf("⋯ %d unchanged lines", tail-head), style{fg: t.note, attr: italic})
-				out = append(out, unit{start: head, end: tail - 1, block: noBlock, rows: 1, w: l.w, prepared: &preparedLines{lines: []line{l}}})
+				out = append(out, unit{start: head, end: tail - 1, rows: 1, w: l.w, prepared: &preparedLines{lines: []line{l}}})
 				at = tail
 				if at >= to {
 					break

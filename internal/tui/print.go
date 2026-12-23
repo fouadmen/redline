@@ -25,28 +25,32 @@ func Print(out io.Writer, src string, o PrintOptions) error {
 		theme = themes[len(themes)-1]
 	}
 	var links linkTable
-	r := &renderer{doc: mdparse.ParseFile(o.Name, src), t: theme, room: min(proseWidth(o.Width), o.Width), wide: o.Width, links: &links, opens: true}
+	r := &renderer{book: mdparse.Open(o.Name, src), t: theme, room: min(proseWidth(o.Width), o.Width), wide: o.Width, links: &links, opens: true}
 	p := &printer{out: bufio.NewWriter(out), screen: screen{links: &links}, plain: o.Plain}
-	above := noBlock
-	var units []unit
-	for i := range r.doc.Blocks {
-		units = r.measure(units[:0], i, false)
-		for k := range units {
-			if r.doc.Blocks[i].Kind == mdparse.KModule && units[k].row == moduleBody {
-				continue
-			}
-			if above != noBlock && above != i {
-				for range gapBetween(&r.doc.Blocks[above], &r.doc.Blocks[i]) {
-					p.line(r.barsBetween(&r.doc.Blocks[above], &r.doc.Blocks[i]))
-				}
-			}
-			above = i
-			for _, l := range r.draw(&units[k]) {
-				p.line(l)
-			}
-		}
+	for page := range r.book.PageCount() {
+		p.page(r, page)
 	}
 	return p.out.Flush()
+}
+
+func (p *printer) page(r *renderer, index int) {
+	above := r.book.BlockAbove(index)
+	units := r.unitsOf(nil, r.book.Pages(index, index+1).Blocks, false)
+	for i := range units {
+		u := &units[i]
+		if u.block.Kind == mdparse.KModule && u.row == moduleBody {
+			continue
+		}
+		if above != nil && above != u.block {
+			for range gapBetween(above, u.block) {
+				p.line(r.barsBetween(above, u.block))
+			}
+		}
+		above = u.block
+		for _, l := range r.draw(u) {
+			p.line(l)
+		}
+	}
 }
 
 func findTheme(name string) (*theme, error) {

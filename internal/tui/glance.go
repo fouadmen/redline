@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"os"
 	"slices"
 	"strings"
 
@@ -36,60 +35,58 @@ func (m *model) glanceAt(links []mdparse.Link) {
 }
 
 func (m *model) openGlance(l mdparse.Link) {
-	doc, from, to, title := m.targetOf(l.URL)
-	if doc == nil {
+	book, blocks, title := m.targetOf(l.URL)
+	if len(blocks) == 0 {
 		m.say("%s", l.URL)
 		return
 	}
-	r := &renderer{doc: doc, t: m.t, room: m.glanceWidth() - 6, links: &m.links}
+	r := &renderer{book: book, t: m.t, room: m.glanceWidth() - 6, links: &m.links}
 	r.wide = r.room
-	m.glance = &glance{title: title, lines: r.drawRange(from, to), visit: func() cmd { return m.follow(l.URL) }}
+	m.glance = &glance{title: title, lines: r.drawBlocks(blocks[:min(len(blocks), mostBlocksInGlance)]), visit: func() cmd { return m.follow(l.URL) }}
 }
 
 func (m *model) glanceWidth() int { return max(min(m.w-6, 88), min(m.w, 24)) }
 
-func (r *renderer) drawRange(from, to int) []line {
+func (r *renderer) drawBlocks(blocks []mdparse.Block) []line {
 	var lines []line
-	var units []unit
-	for i := from; i < min(to, from+mostBlocksInGlance); i++ {
-		units = r.measure(units, i, false)
-	}
+	units := r.unitsOf(nil, blocks, false)
 	for i := range units {
 		if i > 0 && units[i].block != units[i-1].block {
-			gap := gapBetween(&r.doc.Blocks[units[i-1].block], &r.doc.Blocks[units[i].block])
-			lines = append(lines, make([]line, gap)...)
+			for range gapBetween(units[i-1].block, units[i].block) {
+				lines = append(lines, r.barsBetween(units[i-1].block, units[i].block))
+			}
 		}
 		lines = append(lines, r.draw(&units[i])...)
 	}
 	return lines
 }
 
-func (m *model) targetOf(link string) (doc *mdparse.Doc, from, to int, title string) {
+const mostPagesInGlance = 2
+
+func (m *model) targetOf(link string) (book *mdparse.Book, blocks []mdparse.Block, title string) {
 	if label, ok := strings.CutPrefix(link, mdparse.NoteURL); ok {
-		from, to = m.doc.NoteBlocks(label)
-		return m.doc, from, to, "Note " + label
+		return m.book, m.book.NoteBlocks(label), "Note " + label
 	}
 	target, local := review.Resolve(m.path, link)
 	if !local || strings.HasPrefix(link, mdparse.WikiURL) {
-		return nil, 0, 0, ""
+		return nil, nil, ""
 	}
-	doc, title = m.doc, "#"+target.Anchor
+	book, title = m.book, "#"+target.Anchor
 	if target.Path != "" && target.Path != m.path {
-		source, err := os.ReadFile(target.Path)
+		source, err := readSource(target.Path)
 		if err != nil || !review.IsMarkdown(target.Path) {
-			return nil, 0, 0, ""
+			return nil, nil, ""
 		}
-		doc, title = mdparse.ParseFile(target.Path, string(source)), m.rel(target.Path)
+		book, title = mdparse.Open(target.Path, source), m.rel(target.Path)
 	}
 	if target.Anchor == "" {
-		return doc, 0, len(doc.Blocks), title
+		return book, book.Pages(0, 1).Blocks, title
 	}
-	line := review.FindAnchor(doc, target.Anchor)
+	line := review.FindAnchor(book, target.Anchor)
 	if line == 0 {
-		return nil, 0, 0, ""
+		return nil, nil, ""
 	}
-	from = doc.BlockAt(line)
-	return doc, from, doc.SectionEnd(from), title
+	return book, book.SectionBlocks(line, mostPagesInGlance), title
 }
 
 func (m *model) glanceKey(k string) cmd {

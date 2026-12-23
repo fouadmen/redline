@@ -1,19 +1,18 @@
 package tui
 
 import (
-	"maps"
 	"runtime"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
+	"unsafe"
 
 	"redline/internal/mdparse"
 )
 
 type unit struct {
 	start, end int
-	block      int
+	block      *mdparse.Block
 	row        int
 	rows       int
 	w          int
@@ -31,47 +30,26 @@ type preparedLines struct {
 	words string
 }
 
-const (
-	noBlock    = -1
-	moduleBody = 1
-)
+const moduleBody = 1
 
-type measureKey struct {
-	doc           *mdparse.Doc
-	view          viewMode
-	room, wide    int
-	plain         bool
-	opensModules  bool
-	asTextInstead map[int]bool
-}
-
-func (k measureKey) equal(o measureKey) bool {
-	return k.doc == o.doc && k.view == o.view && k.room == o.room && k.wide == o.wide && k.plain == o.plain &&
-		k.opensModules == o.opensModules && maps.Equal(k.asTextInstead, o.asTextInstead)
-}
-
-const blocksPerChunk = 256
-
-func (r *renderer) units() []unit {
+func (r *renderer) unitsOf(reused []unit, blocks []mdparse.Block, startsDocument bool) []unit {
 	quiet := *r
-	quiet.links, quiet.query = nil, ""
-	blocks := len(r.doc.Blocks)
-	chunks := make([][]unit, (blocks+blocksPerChunk-1)/blocksPerChunk)
-	capital := r.capital()
-	measureChunk := func(chunk int) {
-		from, to := chunk*blocksPerChunk, min((chunk+1)*blocksPerChunk, blocks)
-		units := make([]unit, 0, to-from)
-		for i := from; i < to; i++ {
-			units = quiet.measure(units, i, i == capital)
-		}
-		chunks[chunk] = units
+	quiet.links = nil
+	units := slices.Grow(reused[:0], len(blocks))
+	var initial *mdparse.Block
+	if startsDocument {
+		initial = r.blockWithInitial(blocks)
 	}
-	inParallel(len(chunks), measureChunk)
-	return slices.Concat(chunks...)
+	for i := range blocks {
+		units = quiet.measure(units, &blocks[i], &blocks[i] == initial)
+	}
+	return units
 }
 
-func inParallel(jobs int, do func(int)) {
-	workers := min(runtime.GOMAXPROCS(0), jobs)
+func inParallel(jobs int, do func(int)) { inParallelWith(runtime.GOMAXPROCS(0), jobs, do) }
+
+func inParallelWith(workers, jobs int, do func(int)) {
+	workers = min(workers, jobs)
 	if workers < 2 {
 		for i := range jobs {
 			do(i)
@@ -90,9 +68,8 @@ func inParallel(jobs int, do func(int)) {
 	wg.Wait()
 }
 
-func (r *renderer) measure(units []unit, index int, capital bool) []unit {
-	b := &r.doc.Blocks[index]
-	u := unit{start: b.Start, end: b.End, block: index, capital: capital}
+func (r *renderer) measure(units []unit, b *mdparse.Block, capital bool) []unit {
+	u := unit{start: b.Start, end: b.End, block: b, capital: capital}
 	if b.Kind == mdparse.KHidden {
 		return units
 	}
@@ -122,10 +99,14 @@ func (r *renderer) measure(units []unit, index int, capital bool) []unit {
 	case look == lookCode:
 		card := r.cardSize(b, room)
 		u.rows, u.w = card.rows, card.w+room.indent
-	case capital || b.Kind == mdparse.KContents:
+	case capital:
 		u.rows, u.w = len(r.drawBlock(b, capital)), r.room
+	case b.Kind == mdparse.KContents:
+		u.rows, u.w = max(r.headingCount(), 1), r.room
 	case b.Kind == mdparse.KRule:
 		u.rows, u.w = 1, r.room
+	case look == lookText:
+		u.rows, u.w = r.countTextRows(b.Text, room.prose), r.room
 	default:
 		text, _ := joinSpans(r.flowingSpans(b))
 		u.rows, u.w = countRows(text, fixed(room.prose)), r.room
@@ -144,36 +125,43 @@ func widest(lines []line) int {
 	return w
 }
 
-func (r *renderer) capital() int {
+func (r *renderer) blockWithInitial(blocks []mdparse.Block) *mdparse.Block {
 	const linesOfText = 2.5
 	if r.t.plain || r.room < 50 {
-		return noBlock
+		return nil
 	}
-	for i := range r.doc.Blocks {
-		b := &r.doc.Blocks[i]
+	for i := range blocks {
+		b := &blocks[i]
 		if b.Kind != mdparse.KParagraph || len(b.Path) > 0 || float64(len(b.Text)) < float64(r.room)*linesOfText {
 			continue
 		}
 		if letter(b.Text[0]) && !b.Center {
-			return i
+			return b
 		}
-		return noBlock
-	}
-	return noBlock
-}
-
-func (r *renderer) drawingsWithQuery() map[int]bool {
-	if r.query == "" {
 		return nil
 	}
-	var found map[int]bool
-	for i := range r.doc.Blocks {
-		if b := &r.doc.Blocks[i]; (isDrawing(b) || isFormula(b)) && strings.Contains(strings.ToLower(strings.Join(b.Code, "\n")), r.query) {
-			if found == nil {
-				found = map[int]bool{}
-			}
-			found[i] = true
+	return nil
+}
+
+type textScratch struct {
+	spans []mdparse.Span
+	text  []byte
+}
+
+var textScratches = sync.Pool{New: func() any { return &textScratch{} }}
+
+func (r *renderer) countTextRows(source string, room int) int {
+	scratch := textScratches.Get().(*textScratch)
+	defer func() {
+		clear(scratch.spans[:cap(scratch.spans)])
+		textScratches.Put(scratch)
+	}()
+	scratch.spans, scratch.text = mdparse.AppendInline(scratch.spans[:0], source, r.book.Refs), scratch.text[:0]
+	hasText := hasVisibleSpan(scratch.spans)
+	for _, sp := range scratch.spans {
+		if !isDecoration(sp) || !hasText {
+			scratch.text = append(scratch.text, clean(r.inlineSpan(sp, style{}).text)...)
 		}
 	}
-	return found
+	return countRows(unsafe.String(unsafe.SliceData(scratch.text), len(scratch.text)), fixed(room))
 }

@@ -48,7 +48,7 @@ func (l *longListing) readStatesUpTo(part int, t *theme) {
 }
 
 func (m *model) lineOfListing(it *item, row int) line {
-	b := &m.doc.Blocks[it.block]
+	b := it.block
 	r := m.newRenderer()
 	return behind(r.prefix(b, row == 0), r.prefix(b, false), []line{m.rowOfCard(it.long, r, row)})[0]
 }

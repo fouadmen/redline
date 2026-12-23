@@ -11,13 +11,14 @@ import (
 )
 
 func render(src string, w int) (*renderer, []unit, string) {
-	r := &renderer{doc: mdparse.Parse(src), t: themes[len(themes)-1], room: w, wide: w}
-	us := r.units()
+	doc := mdparse.Parse(src)
+	r := &renderer{book: doc.Book, t: themes[len(themes)-1], room: w, wide: w}
+	us := r.unitsOf(nil, doc.Blocks, true)
 	var out []string
-	above := noBlock
+	var above *mdparse.Block
 	for _, u := range us {
-		if above != noBlock && above != u.block {
-			for range gapBetween(&r.doc.Blocks[above], &r.doc.Blocks[u.block]) {
+		if above != nil && above != u.block {
+			for range gapBetween(above, u.block) {
 				out = append(out, "")
 			}
 		}
@@ -72,24 +73,24 @@ func TestRenderKeepsEverything(t *testing.T) {
 					}
 				}
 			}
-			for i, b := range r.doc.Blocks {
+			for _, b := range mdparse.Parse(string(src)).Blocks {
 				if b.Kind != mdparse.KParagraph && b.Kind != mdparse.KListItem {
 					continue
 				}
 				for _, u := range us {
-					if u.block == i {
+					if u.block.Start == b.Start && u.block.Kind == b.Kind {
 						got := ""
 						for _, l := range r.draw(&u) {
 							got += l.String()
 						}
 						got = squash(got)
-						if want := squash(r.doc.PlainOf(b)); !strings.Contains(strings.ReplaceAll(got, "▍", ""), want) {
+						if want := squash(r.book.PlainOf(b)); !strings.Contains(strings.ReplaceAll(got, "▍", ""), want) {
 							t.Fatalf("%s:%d at %d lost text\n got %s\nwant %s", f, b.Start, w, got, want)
 						}
 					}
 				}
 			}
-			for name, us := range map[string][]unit{"source": r.source(), "diff": r.diff(review.Hunks(nil, r.doc.Lines))} {
+			for name, us := range map[string][]unit{"source": r.sourceUnits(1, r.book.Lines.Len()), "diff": r.diff(review.Hunks(mdparse.NewText(""), r.book.Lines))} {
 				var all string
 				for _, u := range us {
 					for _, l := range r.draw(&u) {

@@ -2,8 +2,8 @@ package mdparse
 
 import (
 	"html"
-	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -53,11 +53,13 @@ const (
 	WikiURL = "wiki:"
 )
 
-func ParseInline(s string, refs *Refs) []Span {
+func ParseInline(s string, refs *Refs) []Span { return AppendInline(nil, s, refs) }
+
+func AppendInline(reused []Span, s string, refs *Refs) []Span {
 	if s != "" && !mayHoldMarkup(s) {
-		return []Span{{Text: s}}
+		return append(reused[:0], Span{Text: s})
 	}
-	spans := parseInline(s, refs)
+	spans := parseInlineInto(reused, s, refs)
 	if strings.IndexByte(s, '<') >= 0 {
 		spans = applyInlineTags(spans, refs)
 	}
@@ -192,8 +194,10 @@ var startsMarkup = func() (t [256]bool) {
 	return t
 }()
 
-func parseInline(s string, refs *Refs) []Span {
-	p := inlineReader{s: s, refs: refs}
+func parseInline(s string, refs *Refs) []Span { return parseInlineInto(nil, s, refs) }
+
+func parseInlineInto(reused []Span, s string, refs *Refs) []Span {
+	p := inlineReader{s: s, refs: refs, out: reused[:0]}
 	for i := 0; i < len(s); {
 		for i < len(s) && !startsMarkup[s[i]] {
 			i++
@@ -372,8 +376,11 @@ func (p *inlineReader) footnote(i int) int {
 		return 0
 	}
 	label := foldLabel(s[i+2 : i+end])
-	if _, ok := p.refs.Notes[label]; !ok {
+	if _, defined := p.refs.Notes[label]; !defined && p.refs.mentioned == nil {
 		return 0
+	}
+	if p.refs.mentioned != nil {
+		*p.refs.mentioned = append(*p.refs.mentioned, label)
 	}
 	p.add(i, Span{Text: s[i+2 : i+end], Style: SFootnote, URL: NoteURL + label})
 	return end + 1
@@ -665,39 +672,106 @@ func escapeBytes(s, marks string) string {
 	return b.String()
 }
 
-var reEntity = regexp.MustCompile(`^&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});`)
+const longestEntity = 34
 
-func entity(s string) (string, int) {
-	m := reEntity.FindString(s)
-	if m == "" {
+func entity(s string) (text string, used int) {
+	end := strings.IndexByte(s[:min(len(s), longestEntity)], ';')
+	if end < 2 {
 		return "", 0
 	}
-	if m == "&#0;" {
-		return "\ufffd", len(m)
+	name, used := s[1:end], end+1
+	if name[0] == '#' {
+		return numericEntity(name[1:], used)
 	}
-	text := html.UnescapeString(m)
-	if text == m && m != "&amp;" || strings.HasSuffix(text, ";") && text != "&semi;" && len(text) > 1 {
+	if strings.ContainsFunc(name, func(r rune) bool { return r >= 0x80 || !isAlnum(byte(r)) }) || !isAlpha(name[0]) {
 		return "", 0
 	}
-	return text, len(m)
+	switch name {
+	case "amp":
+		return "&", used
+	case "lt":
+		return "<", used
+	case "gt":
+		return ">", used
+	case "quot":
+		return `"`, used
+	case "nbsp":
+		return "\u00a0", used
+	}
+	text = html.UnescapeString(s[:used])
+	if text == s[:used] || strings.HasSuffix(text, ";") && name != "semi" {
+		return "", 0
+	}
+	return text, used
 }
 
-var (
-	reAuto  = regexp.MustCompile(`^<([a-zA-Z][a-zA-Z0-9+.-]{1,31}:[^\s<>]*)>`)
-	reEmail = regexp.MustCompile("^<([a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)*)>")
-)
+func numericEntity(digits string, used int) (string, int) {
+	base, mostDigits := 10, 7
+	if len(digits) > 1 && digits[0]|0x20 == 'x' {
+		digits, base, mostDigits = digits[1:], 16, 6
+	}
+	code, err := strconv.ParseUint(digits, base, 32)
+	if err != nil || len(digits) > mostDigits || digits[0] == '+' || digits[0] == '-' {
+		return "", 0
+	}
+	if code == 0 || code > unicode.MaxRune || !utf8.ValidRune(rune(code)) {
+		return "\ufffd", used
+	}
+	return string(rune(code)), used
+}
+
+const longestScheme = 32
+
+func bracketedAddress(s string) (address string, used int) {
+	end := strings.IndexByte(s, '>')
+	if end < 0 || strings.ContainsAny(s[1:end], " <\n\t") {
+		return "", 0
+	}
+	inner := s[1:end]
+	scheme, _, ok := strings.Cut(inner, ":")
+	isScheme := ok && len(scheme) >= 2 && len(scheme) <= longestScheme && isAlpha(scheme[0]) &&
+		!strings.ContainsFunc(scheme, func(r rune) bool { return r >= 0x80 || !isAlnum(byte(r)) && !strings.ContainsRune("+.-", r) })
+	if !isScheme {
+		return "", 0
+	}
+	return inner, end + 1
+}
+
+const marksInMailbox = ".!#$%&'*+/=?^_`{|}~-"
+
+func bracketedEmail(s string) (address string, used int) {
+	end := strings.IndexByte(s, '>')
+	if end < 0 {
+		return "", 0
+	}
+	inner := s[1:end]
+	mailbox, domain, ok := strings.Cut(inner, "@")
+	isBad := func(text, marks string) bool {
+		return text == "" || strings.ContainsFunc(text, func(r rune) bool { return r >= 0x80 || !isAlnum(byte(r)) && !strings.ContainsRune(marks, r) })
+	}
+	if !ok || isBad(mailbox, marksInMailbox) {
+		return "", 0
+	}
+	const longestLabel = 63
+	for label := range strings.SplitSeq(domain, ".") {
+		if isBad(label, "-") || len(label) > longestLabel || label[0] == '-' || label[len(label)-1] == '-' {
+			return "", 0
+		}
+	}
+	return inner, end + 1
+}
 
 func (p *inlineReader) angle(i int) int {
 	s := p.s[i:]
 	jsx := p.refs != nil && p.refs.MDX
 	if !jsx {
-		if m := reAuto.FindStringSubmatch(s); m != nil {
-			p.add(i, Span{Text: m[1], Style: SLink, URL: m[1]})
-			return len(m[0])
+		if address, used := bracketedAddress(s); used > 0 {
+			p.add(i, Span{Text: address, Style: SLink, URL: address})
+			return used
 		}
-		if m := reEmail.FindStringSubmatch(s); m != nil {
-			p.add(i, Span{Text: m[1], Style: SLink, URL: "mailto:" + m[1]})
-			return len(m[0])
+		if address, used := bracketedEmail(s); used > 0 {
+			p.add(i, Span{Text: address, Style: SLink, URL: "mailto:" + address})
+			return used
 		}
 	}
 	end := scanTag(s, 0, jsx)
@@ -961,27 +1035,27 @@ func Links(s string, refs *Refs) []Link {
 	return out
 }
 
-func (d *Doc) BlockLinks(b Block) []Link {
-	switch b.Kind {
+func (b *Book) BlockLinks(block Block) []Link {
+	switch block.Kind {
 	case KHeading, KParagraph, KListItem, KTerm, KOpen:
-		out := Links(b.Text, d.Refs)
-		if b.URL != "" {
-			out = append(out, Link{Text: b.Text, URL: b.URL})
+		out := Links(block.Text, b.Refs)
+		if block.URL != "" {
+			out = append(out, Link{Text: block.Text, URL: block.URL})
 		}
 		return out
 	case KTable:
 		var out []Link
-		for _, c := range b.Header {
-			out = append(out, Links(c, d.Refs)...)
+		for _, c := range block.Header {
+			out = append(out, Links(c, b.Refs)...)
 		}
-		for _, r := range b.Rows {
+		for _, r := range block.Rows {
 			for _, c := range r {
-				out = append(out, Links(c, d.Refs)...)
+				out = append(out, Links(c, b.Refs)...)
 			}
 		}
 		return out
 	case KRefDef:
-		return []Link{{Text: b.Label, URL: b.URL}}
+		return []Link{{Text: block.Label, URL: block.URL}}
 	}
 	return nil
 }

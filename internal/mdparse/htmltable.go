@@ -55,7 +55,7 @@ func tableEnd(after string) int {
 }
 
 func (r *htmlReader) placeTable(source string, centered bool) {
-	t := htmlTableReader{refs: r.doc.Refs, line: r.line, rowsLeft: map[int]int{}}
+	t := htmlTableReader{refs: r.refs, line: r.line, rowsLeft: map[int]int{}}
 	t.read(source)
 	last := r.line + strings.Count(source, "\n")
 	if t.caption != "" {

@@ -87,7 +87,7 @@ In the file tree, move with `j` and `k`, expand or collapse folders with `l` and
 - **TeX math**, as `$x^2$`, `$$` blocks and `math` listings: fractions, roots, sums, matrices, aligned equations and chemistry. A formula Redline can't draw faithfully shows as its source.
 - **Listings** in more than 40 languages, with titles, line numbers, marked lines and `[!code ++]` changes. CSV and TSV listings show as tables.
 
-Large files open at once: a 50 MB file shows its first page in under a tenth of a second. Redline draws only the lines on screen and keeps the rest as text.
+Large files open at once: a 50 MB file shows its first page in under a tenth of a second. Redline reads only the pages around you and leaves the rest on disk, so a 20 MB file needs about 10 MB of memory.
 
 Press `Enter` on a table to open it on the whole screen. Move between cells with `h j k l`, sort by a column with `s`, and copy a cell with `y`.
 

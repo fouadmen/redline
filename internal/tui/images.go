@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"os/exec"
@@ -81,7 +82,8 @@ func (m *model) startPictures(t *terminal) {
 
 func (m *model) usePictures(mode pictureMode) {
 	m.pictureMode = mode
-	m.loadPictures()
+	m.pictures, m.readyPictures = nil, nil
+	m.reflowSelection()
 }
 
 func (m *model) measureCells(t *terminal) {
@@ -97,18 +99,29 @@ func (m *model) measureCells(t *terminal) {
 	}
 }
 
-func (m *model) loadPictures() {
-	m.pictures, m.readyPictures = nil, nil
+func (m *model) findPicturesInPages() {
 	mayHaveImages := strings.Contains(m.src, "![") || strings.Contains(m.src, "<img")
-	if m.pictureMode == noPictures || m.path == "" || !mayHaveImages {
+	if m.pictureMode == noPictures || m.path == "" || m.view != viewRead || !mayHaveImages {
 		return
 	}
-	doc, folder := m.doc, filepath.Dir(m.path)
+	if m.pictures == nil {
+		m.pictures, m.picturesSearched = map[int]*picture{}, map[int]bool{}
+	}
+	for _, pg := range m.pages {
+		if !m.picturesSearched[pg.index] {
+			m.picturesSearched[pg.index] = true
+			m.findPicturesIn(pg)
+		}
+	}
+}
+
+func (m *model) findPicturesIn(pg *page) {
+	book, folder, blocks := m.book, filepath.Dir(m.path), pg.blocks
 	m.jobs = append(m.jobs, func() after {
-		pictures := findPictures(doc, folder)
+		found := findPictures(blocks, book.Refs, folder)
 		return func(m *model) cmd {
-			if m.doc == doc && len(pictures) > 0 {
-				m.pictures = pictures
+			if m.book == book && len(found) > 0 {
+				maps.Copy(m.pictures, found)
 				m.reflowSelection()
 			}
 			return nil
@@ -116,15 +129,15 @@ func (m *model) loadPictures() {
 	})
 }
 
-func findPictures(doc *mdparse.Doc, folder string) map[int]*picture {
+func findPictures(blocks []mdparse.Block, refs *mdparse.Refs, folder string) map[int]*picture {
 	root, err := os.OpenRoot(folder)
 	if err != nil {
 		return nil
 	}
 	defer func() { _ = root.Close() }()
 	pictures := map[int]*picture{}
-	for i := range doc.Blocks {
-		image, ok := onlyImageIn(doc, &doc.Blocks[i])
+	for i := range blocks {
+		image, ok := onlyImageIn(&blocks[i], refs)
 		if !ok {
 			continue
 		}
@@ -133,19 +146,20 @@ func findPictures(doc *mdparse.Doc, folder string) map[int]*picture {
 			continue
 		}
 		if width, height, ok := readPictureSize(root, target.Path); ok {
-			pictures[i] = &picture{id: i + 1, path: filepath.Join(folder, target.Path), width: width, height: height, wantedWidth: image.Width}
+			line := blocks[i].Start
+			pictures[line] = &picture{id: line, path: filepath.Join(folder, target.Path), width: width, height: height, wantedWidth: image.Width}
 		}
 	}
 	return pictures
 }
 
-func onlyImageIn(doc *mdparse.Doc, b *mdparse.Block) (mdparse.Span, bool) {
+func onlyImageIn(b *mdparse.Block, refs *mdparse.Refs) (mdparse.Span, bool) {
 	isText := b.Kind == mdparse.KParagraph || b.Kind == mdparse.KListItem
 	if !isText || !strings.Contains(b.Text, "![") && !strings.Contains(b.Text, "<img") {
 		return mdparse.Span{}, false
 	}
 	var image mdparse.Span
-	for _, sp := range mdparse.ParseInline(b.Text, doc.Refs) {
+	for _, sp := range mdparse.ParseInline(b.Text, refs) {
 		isImage := sp.Style&mdparse.SImage != 0
 		switch {
 		case isImage && image.Src != "", !isImage && strings.TrimSpace(sp.Text) != "":
@@ -157,12 +171,21 @@ func onlyImageIn(doc *mdparse.Doc, b *mdparse.Block) (mdparse.Span, bool) {
 	return image, image.Src != ""
 }
 
-func (m *model) showsPicture(block int) bool {
-	return m.pictures[block] != nil && m.view == viewRead && m.cellRatio > 0 && m.col+m.room <= m.w-2 && m.bodyHeight() > 1 &&
-		(m.pictureMode == picturesByTerminal || !m.t.plain)
+func (m *model) pictureOf(b *mdparse.Block) *picture {
+	p := m.pictures[b.Start]
+	hasRoom := m.cellRatio > 0 && m.col+m.room <= m.w-2 && m.bodyHeight() > 1
+	canShow := m.pictureMode == picturesByTerminal || !m.t.plain
+	if p == nil || !hasRoom || !canShow {
+		return nil
+	}
+	return p
 }
 
-func (m *model) reservePicture(it *item, p *picture) {
+func (m *model) reservePicture(b *mdparse.Block, it *item) {
+	p := m.pictureOf(b)
+	if p == nil {
+		return
+	}
 	aspect := m.cellRatio * float64(p.height) / float64(p.width)
 	highest := float64(m.bodyHeight() - 1)
 	if aspect > highest {

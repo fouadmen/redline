@@ -96,8 +96,8 @@ func (m *model) mouse(e event) cmd {
 			return nil
 		}
 		if m.rail >= 0 && e.x >= m.rail && e.x < m.rail+m.railW {
-			if i := e.y - headRows - 1 + m.railTop(); i >= 0 && i < len(m.sections) {
-				m.gotoLine(m.sections[i].start)
+			if i := e.y - headRows - 1 + m.railTop(); i >= 0 && i < len(m.book.Sections) {
+				m.gotoLine(m.sectionStart(i))
 			}
 			return nil
 		}
@@ -105,8 +105,8 @@ func (m *model) mouse(e event) cmd {
 			inMargin := m.margin > 0 && e.x >= m.col+m.room+2
 			insideWideBlock := !it.side && it.w > m.room && e.x < m.col+it.x+it.w
 			if row >= it.off && row < it.bottom() && (it.side == inMargin || insideWideBlock) {
-				again := m.cur == i && m.selectionAnchor == noSelection
-				m.cur, m.selectionAnchor = i, noSelection
+				again := m.cur == i && !m.isSelecting()
+				m.cur, m.selection = i, nothingSelected
 				if link := m.scr.linkAt(e.x, e.y); link != "" {
 					return m.follow(link)
 				}
@@ -181,7 +181,6 @@ func (m *model) browseKey(k string) cmd {
 		}
 	}
 	it := m.current()
-	isComment := func(it *item) bool { return it.comment != nil }
 	switch k {
 	case "q", "ctrl+c":
 		m.quit = true
@@ -189,14 +188,14 @@ func (m *model) browseKey(k string) cmd {
 		m.help, m.helpTop = true, 0
 
 	case "j", "down":
-		m.selectionAnchor = noSelection
+		m.selection = nothingSelected
 		m.step(1)
 	case "k", "up":
-		m.selectionAnchor = noSelection
+		m.selection = nothingSelected
 		m.step(-1)
 	case "J", "shift+down", "K", "shift+up":
-		if m.selectionAnchor == noSelection {
-			m.selectionAnchor = m.cur
+		if !m.isSelecting() {
+			m.startSelecting()
 		}
 		m.selectItem(m.cur+dirOf(k == "J" || k == "shift+down"), false)
 	case "esc":
@@ -206,17 +205,15 @@ func (m *model) browseKey(k string) cmd {
 	case "ctrl+u", "pgup":
 		m.scroll(-m.bodyHeight() / 2)
 	case "g", "home":
-		m.selectItem(0, true)
+		m.goToStart()
 	case "G", "end":
-		m.selectItem(len(m.items)-1, false)
+		m.goToEnd()
 	case "]", "[":
-		m.jump(dirOf(k == "]"), "heading", func(it *item) bool {
-			return it.comment == nil && slices.ContainsFunc(m.sections, func(s section) bool { return it.start <= s.start && s.start <= it.end })
-		})
+		m.jumpToHeading(dirOf(k == "]"))
 	case "}", "{":
-		m.jump(dirOf(k == "}"), "comment", isComment)
+		m.jumpToComment(dirOf(k == "}"))
 	case ")", "(":
-		m.jumpChange(dirOf(k == ")"))
+		m.jumpToChange(dirOf(k == ")"))
 	case "n", "N":
 		if m.query == "" {
 			m.say("Press / to search first.")
@@ -272,10 +269,12 @@ func (m *model) readerAction(k string, it *item) cmd {
 		m.setView(viewDiff)
 	case "h":
 		m.hideResolved = !m.hideResolved
+		m.outdateComments()
 		m.layout()
 		m.say("%s", map[bool]string{true: "Resolved comments hidden.", false: "Resolved comments shown."}[m.hideResolved])
 	case "w":
 		m.hideLint = !m.hideLint
+		m.outdateFindings()
 		m.layout()
 		m.say("%s", map[bool]string{true: "Problems hidden.", false: "Problems shown."}[m.hideLint])
 	case "L":
@@ -327,8 +326,8 @@ func (m *model) readerAction(k string, it *item) cmd {
 
 func (m *model) escapeReader() {
 	switch {
-	case m.selectionAnchor != noSelection:
-		m.selectionAnchor = noSelection
+	case m.isSelecting():
+		m.selection = nothingSelected
 	case m.query != "":
 		m.query = ""
 		m.layout()
@@ -343,7 +342,7 @@ func (m *model) reviewKey(k string, it *item) cmd {
 	c := it.comment
 	switch k {
 	case "c":
-		if c != nil && m.selectionAnchor == noSelection {
+		if c != nil && !m.isSelecting() {
 			m.reply(c)
 			break
 		}

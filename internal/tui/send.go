@@ -148,7 +148,7 @@ func (m *model) compose(to, note string, other func() cmd, deliver func(text str
 				return nil
 			}
 			if path == m.path {
-				rev.Sync(m.doc)
+				rev.Sync(m.book)
 				m.adopt(rev)
 				m.report()
 			}

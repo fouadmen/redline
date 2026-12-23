@@ -28,9 +28,15 @@ func open(t *testing.T, src string) *model {
 }
 
 func work(m *model) {
-	for len(m.jobs) > 0 {
+	for {
 		todo := m.jobs
 		m.jobs = nil
+		if next := m.nextChore(); next != nil {
+			todo = append(todo, next)
+		}
+		if len(todo) == 0 {
+			return
+		}
 		for _, c := range todo {
 			if f := c(); f != nil {
 				f(m)

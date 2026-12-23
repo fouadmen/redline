@@ -19,15 +19,16 @@ const (
 func proseWidth(pane int) int { return min(minProse+max(pane-80, 0)/4, maxProse) }
 
 type renderer struct {
-	doc    *mdparse.Doc
-	t      *theme
-	room   int
-	wide   int
-	query  string
-	links  *linkTable
-	folds  folds
-	asText map[int]bool
-	opens  bool
+	book  *mdparse.Book
+	t     *theme
+	room  int
+	wide  int
+	query string
+	links *linkTable
+	folds folds
+	opens bool
+
+	listingAt func(line int) bool
 }
 
 type innerRoom struct {
@@ -66,15 +67,6 @@ func (r *renderer) lookOf(b *mdparse.Block) blockLook {
 	return lookOther
 }
 
-func (r *renderer) showsAsText(b *mdparse.Block) bool {
-	for i := range r.asText {
-		if &r.doc.Blocks[i] == b {
-			return true
-		}
-	}
-	return false
-}
-
 func (r *renderer) roomInside(b *mdparse.Block) innerRoom {
 	indent := r.prefix(b, false).w
 	return innerRoom{indent, max(r.room-indent, minRoom), max(r.wide-indent, minRoom)}
@@ -86,10 +78,10 @@ func (r *renderer) draw(u *unit) []line {
 		return u.prepared.lines
 	case u.table != nil:
 		return r.drawRow(u)
-	case u.block == noBlock:
+	case u.block == nil:
 		return r.drawSourceLine(u.start)
 	}
-	b := &r.doc.Blocks[u.block]
+	b := u.block
 	if b.Kind == mdparse.KModule && u.row == moduleBody {
 		beside := r.prefix(b, false)
 		return behind(beside, beside, r.drawCode(b, r.roomInside(b)))
@@ -218,17 +210,23 @@ func (r *renderer) textSpans(b *mdparse.Block) []span {
 }
 
 func (r *renderer) inline(s string, base style) []span {
-	parsed := mdparse.ParseInline(s, r.doc.Refs)
-	hasText := slices.ContainsFunc(parsed, func(sp mdparse.Span) bool { return strings.TrimSpace(sp.Text) != "" })
+	parsed := mdparse.ParseInline(s, r.book.Refs)
+	hasText := hasVisibleSpan(parsed)
 	out := make([]span, 0, len(parsed))
 	for _, sp := range parsed {
-		if isDecoration := sp.Style&mdparse.SImage != 0 && sp.Text == ""; isDecoration && hasText {
+		if isDecoration(sp) && hasText {
 			continue
 		}
 		out = append(out, r.inlineSpan(sp, base))
 	}
 	return out
 }
+
+func hasVisibleSpan(spans []mdparse.Span) bool {
+	return slices.ContainsFunc(spans, func(sp mdparse.Span) bool { return strings.TrimSpace(sp.Text) != "" })
+}
+
+func isDecoration(sp mdparse.Span) bool { return sp.Style&mdparse.SImage != 0 && sp.Text == "" }
 
 func (r *renderer) inlineSpan(sp mdparse.Span, base style) span {
 	t := r.t
@@ -323,7 +321,7 @@ func (r *renderer) noteMark(sp mdparse.Span) string {
 }
 
 func (r *renderer) noteNumber(label string) string {
-	if n := r.doc.Refs.Notes[label].Num; n > 0 {
+	if n := r.book.Refs.Notes[label].Num; n > 0 {
 		return raised(strconv.Itoa(n))
 	}
 	return "*"
@@ -369,7 +367,7 @@ func (r *renderer) drawHeading(b *mdparse.Block, room int) []line {
 	if !hasRuleBelow(b) {
 		return lines
 	}
-	plain := mdparse.PlainText(b.Text, r.doc.Refs)
+	plain := mdparse.PlainText(b.Text, r.book.Refs)
 	hasQuery := r.query != "" && strings.Contains(strings.ToLower(plain), r.query)
 	hasLinkOrImage := slices.ContainsFunc(spans, func(s span) bool { return s.st.attr&under != 0 || strings.HasPrefix(s.text, imageMark) })
 	if !hasQuery && !hasLinkOrImage {
@@ -397,18 +395,29 @@ func (r *renderer) componentSpans(b *mdparse.Block) []span {
 	}
 }
 
-func (r *renderer) drawContents(room int) []line {
-	var lines []line
-	for _, i := range r.doc.Headings() {
-		h := &r.doc.Blocks[i]
-		st := style{fg: r.t.link, link: r.links.id("#" + h.Slug)}
-		indent := strings.Repeat("  ", max(int(h.Level)-1, 0))
-		l := text(indent, style{})
-		l.add(cut(mdparse.PlainText(h.Text, r.doc.Refs), max(room-l.w, 1)), st)
-		lines = append(lines, l)
+func (r *renderer) firstHeading() int {
+	if sections := r.book.Sections; len(sections) > 0 && sections[0].IsIntro {
+		return 1
 	}
-	if len(lines) == 0 {
-		return []line{{}}
+	return 0
+}
+
+func (r *renderer) headingCount() int { return len(r.book.Sections) - r.firstHeading() }
+
+func (r *renderer) contentsLine(row, room int) line {
+	i := r.firstHeading() + row
+	if i >= len(r.book.Sections) {
+		return line{}
+	}
+	l := text(strings.Repeat("  ", max(int(r.book.Sections[i].Level)-1, 0)), style{})
+	l.add(cut(clean(r.book.Title(i)), max(room-l.w, 1)), style{fg: r.t.link, link: r.links.id("#" + r.book.SlugOf(i))})
+	return l
+}
+
+func (r *renderer) drawContents(room int) []line {
+	lines := make([]line, max(r.headingCount(), 1))
+	for row := range lines {
+		lines[row] = r.contentsLine(row, room)
 	}
 	return lines
 }

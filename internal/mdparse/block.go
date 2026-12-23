@@ -34,7 +34,10 @@ const (
 )
 
 type parser struct {
-	doc        *Doc
+	book       *Book
+	text       *LineReader
+	blocks     []Block
+	refsKnown  bool
 	mdx        bool
 	lineIndex  int
 	containers []openContainer
@@ -93,26 +96,18 @@ func init() {
 	}
 }
 
-func parseBlocks(src string, mdx bool) *Doc {
-	d := &Doc{Lines: Lines(src), Refs: &Refs{Links: map[string]Ref{}, Notes: map[string]Note{}, Vars: map[string]string{}, MDX: mdx}}
-	p := &parser{doc: d, mdx: mdx}
-	for p.lineIndex = p.readFrontMatter(); p.lineIndex < len(d.Lines); p.lineIndex++ {
-		p.readLine(p.source(p.lineIndex))
-	}
-	p.closeTo(0)
-	return d
-}
-
 func (p *parser) source(index int) string {
-	line := p.doc.Lines[index]
+	line := p.text.At(index)
 	if index == 0 {
 		line = strings.TrimPrefix(line, "\ufeff")
 	}
 	return ExpandTabs(line)
 }
 
+func (p *parser) hasLine(index int) bool { return index < p.book.Lines.Len() }
+
 func (p *parser) sourceInside(index, depth int) (string, bool) {
-	if index >= len(p.doc.Lines) {
+	if !p.hasLine(index) {
 		return "", false
 	}
 	line := p.source(index)
@@ -271,17 +266,12 @@ func (p *parser) appendHTML(line string) {
 
 func (p *parser) endFence(end int, unclosed bool) {
 	lang, info := splitFenceInfo(unescape(p.fenceInfo))
-	b := Block{Kind: KCode, Start: p.leafStart, End: end, Unclosed: unclosed, Detail: &Detail{Code: p.keepLines(p.leafStart), Lang: lang, Info: info}}
+	b := Block{Kind: KCode, Start: p.leafStart, End: end, Unclosed: unclosed, Detail: &Detail{Code: p.copyOfLines(), Lang: lang, Info: info}}
 	p.leaf = noLeaf
 	p.emit(b)
 }
 
-func (p *parser) keepLines(firstIndex int) []string {
-	if last := firstIndex + len(p.lines); last <= len(p.doc.Lines) && slices.Equal(p.doc.Lines[firstIndex:last], p.lines) {
-		return p.doc.Lines[firstIndex:last:last]
-	}
-	return slices.Clone(p.lines)
-}
+func (p *parser) copyOfLines() []string { return append(make([]string, 0, len(p.lines)), p.lines...) }
 
 func (p *parser) dropTrailingBlankLines() {
 	for n := len(p.lines); n > 0 && isBlank(p.lines[n-1]); n-- {
@@ -299,10 +289,10 @@ func (p *parser) endLeaf() {
 		p.endFence(lastLine()+1, true)
 	case indentedLeaf:
 		p.dropTrailingBlankLines()
-		p.emit(Block{Kind: KCode, Start: p.leafStart, End: lastLine(), Detail: &Detail{Code: slices.Clone(p.lines)}})
+		p.emit(Block{Kind: KCode, Start: p.leafStart, End: lastLine(), Detail: &Detail{Code: p.copyOfLines()}})
 	case htmlLeaf:
 		p.dropTrailingBlankLines()
-		p.emit(Block{Kind: KHTML, Start: p.leafStart, End: lastLine(), Detail: &Detail{Code: p.keepLines(p.leafStart - 1)}})
+		p.emit(Block{Kind: KHTML, Start: p.leafStart, End: lastLine(), Detail: &Detail{Code: p.copyOfLines()}})
 	case tableLeaf:
 		p.table.End = p.table.Start + 1 + len(p.table.Rows)
 		p.emit(p.table)
@@ -329,13 +319,24 @@ func (p *parser) takeReferences() {
 		if !ok {
 			return
 		}
-		key := foldLabel(label)
-		if _, defined := p.doc.Refs.Links[key]; !defined {
-			p.doc.Refs.Links[key] = ref
-		}
+		p.define(label, ref)
 		p.emit(Block{Kind: KRefDef, Start: p.leafStart, End: p.leafStart + used - 1, Detail: &Detail{Label: label, URL: ref.URL}})
 		p.lines, p.leafStart = p.lines[used:], p.leafStart+used
 	}
+}
+
+func (p *parser) define(label string, ref Ref) {
+	key := foldLabel(label)
+	if _, defined := p.book.Refs.Links[key]; !defined && !p.refsKnown {
+		p.book.Refs.Links[strings.Clone(key)] = ref
+	}
+}
+
+func (p *parser) addBlock(b Block) {
+	if b.Detail == nil {
+		b.Detail = &noDetail
+	}
+	p.blocks = append(p.blocks, b)
 }
 
 func (p *parser) push(c openContainer) {
@@ -376,7 +377,7 @@ func (p *parser) emit(b Block) {
 		}
 		b.takeMarker()
 	}
-	p.doc.addBlock(b)
+	p.addBlock(b)
 }
 
 func (p *parser) emitLine(depth int, b Block) (string, outcome) {

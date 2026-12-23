@@ -62,7 +62,7 @@ func TestWideBlocksUseBothGutters(t *testing.T) {
 		}
 		drawings, tables, code := 0, 0, 0
 		for i, it := range m.items {
-			kind := m.doc.Blocks[it.block].Kind
+			kind := it.block.Kind
 			if kind != mdparse.KTable && kind != mdparse.KCode {
 				continue
 			}
@@ -167,10 +167,10 @@ func BenchmarkLayout(b *testing.B) {
 func BenchmarkFirst(b *testing.B) {
 	src := strings.Repeat(sample, 250)
 	m := newModel(io.Discard, nil, "", 170, 60)
-	m.doc = mdparse.Parse(src)
+	m.book = mdparse.Open("", src)
 	m.rev = &review.Review{}
 	for b.Loop() {
-		m.units = nil
+		m.pages = nil
 		m.layout()
 	}
 }

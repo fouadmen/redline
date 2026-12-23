@@ -6,8 +6,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	"redline/internal/mdparse"
 )
 
 const doc = `# Plan
@@ -49,20 +47,20 @@ func TestSync(t *testing.T) {
 	} {
 		r := &Review{}
 		n := line(doc, c.at)
-		k := r.Add(mdparse.Parse(doc), n, n, You, "! fix", nil)
+		k := r.Add(openText(doc), n, n, You, "! fix", nil)
 		after := doc
 		if old, new, ok := strings.Cut(c.edit, "=>"); ok {
 			if after = strings.Replace(doc, old, new, 1); after == doc {
 				t.Fatalf("%s: the edit did nothing", c.name)
 			}
 		}
-		d := mdparse.Parse(after)
+		d := openText(after)
 		r.Sync(d)
 		if c.want == "" {
 			if !k.Lost || k.Start != n {
 				t.Errorf("%s: want lost at %d, got line %d lost=%v", c.name, n, k.Start, k.Lost)
 			}
-			if r.Sync(mdparse.Parse(doc)); k.Lost {
+			if r.Sync(openText(doc)); k.Lost {
 				t.Errorf("%s: still lost after the text came back", c.name)
 			}
 			continue
@@ -76,8 +74,8 @@ func TestSync(t *testing.T) {
 func TestSyncDuplicates(t *testing.T) {
 	src := "- yes\n- no\n- yes\n- maybe\n- yes"
 	r := &Review{}
-	c := r.Add(mdparse.Parse(src), 3, 3, You, "x", nil)
-	r.Sync(mdparse.Parse("new\n\n" + src))
+	c := r.Add(openText(src), 3, 3, You, "x", nil)
+	r.Sync(openText("new\n\n" + src))
 	if c.Start != 3 && c.Start != 5 {
 		t.Errorf("moved to %d", c.Start)
 	}
@@ -89,7 +87,7 @@ func TestStore(t *testing.T) {
 	if err := os.WriteFile(f, []byte(doc), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	d := mdparse.Parse(doc)
+	d := openText(doc)
 	var wg sync.WaitGroup
 	for range 20 {
 		wg.Go(func() {
@@ -147,7 +145,7 @@ func TestSeverity(t *testing.T) {
 }
 
 func BenchmarkLocateLost(b *testing.B) {
-	d := mdparse.Parse(strings.Repeat(doc, 250))
+	d := openText(strings.Repeat(doc, 250))
 	for b.Loop() {
 		Locate(d, 2500, 2501, "nothing like this is in the file at all\nnot even close")
 	}

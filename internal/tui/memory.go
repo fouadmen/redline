@@ -6,25 +6,13 @@ import (
 )
 
 const (
-	megabyte            = 1 << 20
-	spareForCollection  = 48 * megabyte
-	largeDocument       = 2 * megabyte
-	calmestCollection   = 400
-	thriftiestCollector = 25
+	collectAfterGrowth = 25
+	mostProcessors     = 2
 )
 
-func keepMemoryLow(sourceSize int) {
-	if sourceSize < largeDocument {
-		debug.SetGCPercent(calmestCollection)
-		return
-	}
-	debug.SetGCPercent(thriftiestCollector)
+func useLittleMemory() {
+	debug.SetGCPercent(collectAfterGrowth)
+	runtime.GOMAXPROCS(min(runtime.GOMAXPROCS(0), mostProcessors))
 }
 
-func releaseSpareMemory() {
-	debug.FreeOSMemory()
-	var stats runtime.MemStats
-	runtime.ReadMemStats(&stats)
-	live := max(stats.HeapAlloc, megabyte)
-	debug.SetGCPercent(int(min(max(spareForCollection*100/live, thriftiestCollector), calmestCollection)))
-}
+func releaseSpareMemory() { debug.FreeOSMemory() }

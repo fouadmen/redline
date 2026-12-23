@@ -3,6 +3,7 @@ package review
 import (
 	"fmt"
 	"io/fs"
+	"math"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -82,14 +83,20 @@ func IsMarkdown(path string) bool {
 	return slices.Contains([]string{".md", ".markdown", ".mdx"}, strings.ToLower(filepath.Ext(path)))
 }
 
-func FindAnchor(d *mdparse.Doc, anchor string) int {
-	for _, b := range d.Blocks {
-		if b.Kind == mdparse.KHeading && b.Slug == strings.ToLower(anchor) {
-			return b.Start
-		}
+func FindAnchor(d *mdparse.Book, anchor string) int {
+	if line, ok := d.LineOfAnchor(strings.ToLower(anchor)); ok {
+		return line
 	}
-	for i, l := range d.Lines {
-		for _, m := range reAnchorID.FindAllStringSubmatch(l, -1) {
+	if !d.Lines.Contains(anchor) {
+		return 0
+	}
+	reader := d.Lines.Reader()
+	for i := range d.Lines.Len() {
+		line := reader.At(i)
+		if !strings.Contains(line, anchor) {
+			continue
+		}
+		for _, m := range reAnchorID.FindAllStringSubmatch(line, -1) {
 			if m[1] == anchor {
 				return i + 1
 			}
@@ -98,119 +105,171 @@ func FindAnchor(d *mdparse.Doc, anchor string) int {
 	return 0
 }
 
-func Lint(path string, d *mdparse.Doc) []Finding {
-	var out []Finding
-	add := func(line int, format string, args ...any) {
-		out = append(out, Finding{line, fmt.Sprintf(format, args...)})
-	}
-	docs := map[string]*mdparse.Doc{}
-	files := map[string]fs.FileInfo{}
-	lookup := func(p string) fs.FileInfo {
-		st, known := files[p]
-		if !known {
-			st, _ = os.Stat(p)
-			files[p] = st
-		}
-		return st
-	}
-	var trail []string
-	level, h1 := 0, 0
-	seen := map[string]int{}
+type linter struct {
+	path      string
+	book      *mdparse.Book
+	findings  []Finding
+	linked    map[string]*mdparse.Book
+	files     map[string]fs.FileInfo
+	trail     []string
+	level     int
+	firstTop  int
+	seenPaths map[uint64]int32
+}
 
-	for _, b := range d.Blocks {
-		switch b.Kind {
-		case mdparse.KHeading:
-			here := int(b.Level)
-			if here == 1 {
-				if h1 > 0 {
-					add(b.Start, "second top-level heading, the first is on line %d", h1)
-				} else {
-					h1 = b.Start
-				}
+const mostLinkedFilesHeld = 16
+
+func Lint(path string, book *mdparse.Book) []Finding { return LintUpTo(path, book, math.MaxInt) }
+
+func LintUpTo(path string, book *mdparse.Book, limit int) []Finding {
+	l := &linter{path: path, book: book, linked: map[string]*mdparse.Book{}, files: map[string]fs.FileInfo{}, seenPaths: map[uint64]int32{}}
+	for page := 0; page < book.PageCount() && len(l.findings) < limit; page++ {
+		doc := book.Pages(page, page+1)
+		for i := range doc.Blocks {
+			l.checkBlock(doc, &doc.Blocks[i])
+		}
+		mdparse.Recycle(doc.Blocks)
+	}
+	slices.SortStableFunc(l.findings, func(a, b Finding) int { return a.Line - b.Line })
+	found := slices.Compact(l.findings)
+	return found[:min(len(found), limit)]
+}
+
+func (l *linter) add(line int, format string, args ...any) {
+	l.findings = append(l.findings, Finding{line, fmt.Sprintf(format, args...)})
+}
+
+func (l *linter) checkBlock(d *mdparse.Doc, b *mdparse.Block) {
+	switch b.Kind {
+	case mdparse.KHeading:
+		l.checkHeading(b)
+	case mdparse.KCode, mdparse.KModule, mdparse.KExpr:
+		if b.Unclosed {
+			l.add(b.Start, "code fence is never closed")
+		}
+		return
+	case mdparse.KTable:
+		l.checkRows(b)
+	case mdparse.KParagraph, mdparse.KListItem:
+		if n := len(strings.Fields(b.Text)); n > longParagraph {
+			l.add(b.Start, "long paragraph, %d words", n)
+		}
+	}
+	if !slices.Contains([]mdparse.Kind{mdparse.KFrontMatter, mdparse.KHTML, mdparse.KHidden, mdparse.KMath}, b.Kind) {
+		l.checkSource(d, b)
+	}
+	l.checkTags(b)
+	for _, link := range d.BlockLinks(*b) {
+		l.checkLink(d, b, link.URL)
+	}
+}
+
+func (l *linter) checkHeading(b *mdparse.Block) {
+	level := int(b.Level)
+	if level == 1 {
+		if l.firstTop > 0 {
+			l.add(b.Start, "second top-level heading, the first is on line %d", l.firstTop)
+		} else {
+			l.firstTop = b.Start
+		}
+	}
+	if l.level > 0 && level > l.level+1 {
+		l.add(b.Start, "heading jumps from level %d to %d", l.level, level)
+	}
+	l.level = level
+	l.trail = append(l.trail[:min(level-1, len(l.trail))], strings.Clone(b.Text))
+	path := mdparse.HashOf(strings.Join(l.trail, "\n"))
+	if first, seen := l.seenPaths[path]; seen {
+		l.add(b.Start, "same heading as line %d", first)
+	} else {
+		l.seenPaths[path] = int32(b.Start)
+	}
+}
+
+func (l *linter) checkRows(b *mdparse.Block) {
+	if b.Header == nil || b.RowAt != nil {
+		return
+	}
+	for i, row := range b.Rows {
+		if len(row) != len(b.Header) {
+			l.add(b.Start+2+i, "row has %d cells, the header has %d%s", len(row), len(b.Header), pipeHint(len(row) > len(b.Header)))
+		}
+	}
+}
+
+func (l *linter) checkSource(d *mdparse.Doc, b *mdparse.Block) {
+	reader := d.Lines.Reader()
+	for number := b.Start; number <= b.End; number++ {
+		line := reader.At(number - 1)
+		if mayHoldTodo(line) {
+			if m := reTodo.FindString(mdparse.PlainText(stripCode(line), d.Refs)); m != "" {
+				l.add(number, "%s left in the text", m)
 			}
-			if level > 0 && here > level+1 {
-				add(b.Start, "heading jumps from level %d to %d", level, here)
-			}
-			level = here
-			trail = append(trail[:min(here-1, len(trail))], b.Text)
-			key := strings.Join(trail, "\n")
-			if first, dup := seen[key]; dup {
-				add(b.Start, "same heading as line %d", first)
-			} else {
-				seen[key] = b.Start
-			}
-		case mdparse.KCode, mdparse.KModule, mdparse.KExpr:
-			if b.Unclosed {
-				add(b.Start, "code fence is never closed")
-			}
+		}
+		if strings.Contains(line, "![") && reNoAlt.MatchString(stripCode(line)) {
+			l.add(number, "image without alt text")
+		}
+	}
+}
+
+func (l *linter) checkTags(b *mdparse.Block) {
+	for _, text := range append([]string{b.Text}, cells(*b)...) {
+		if strings.IndexByte(text, '<') < 0 {
 			continue
-		case mdparse.KTable:
-			for k, r := range b.Rows {
-				if len(r) != len(b.Header) {
-					add(b.Start+2+k, "row has %d cells, the header has %d%s", len(r), len(b.Header), pipeHint(len(r) > len(b.Header)))
-				}
-			}
-		case mdparse.KParagraph, mdparse.KListItem:
-			if n := len(strings.Fields(b.Text)); n > longParagraph {
-				add(b.Start, "long paragraph, %d words", n)
-			}
 		}
-
-		if b.Kind != mdparse.KFrontMatter && b.Kind != mdparse.KHTML && b.Kind != mdparse.KHidden && b.Kind != mdparse.KMath {
-			for k, l := range d.Source(b) {
-				if mayHoldTodo(l) {
-					if m := reTodo.FindString(mdparse.PlainText(stripCode(l), d.Refs)); m != "" {
-						add(b.Start+k, "%s left in the text", m)
-					}
-				}
-				if strings.Contains(l, "![") && reNoAlt.MatchString(stripCode(l)) {
-					add(b.Start+k, "image without alt text")
-				}
-			}
-		}
-		for _, text := range append([]string{b.Text}, cells(b)...) {
-			if strings.IndexByte(text, '<') < 0 {
+		for _, sp := range mdparse.ParseInline(text, l.book.Refs) {
+			if sp.Style&mdparse.SHTML == 0 {
 				continue
 			}
-			for _, sp := range mdparse.ParseInline(text, d.Refs) {
-				if sp.Style&mdparse.SHTML == 0 {
-					continue
-				}
-				if m := reTagName.FindStringSubmatch(sp.Text); m != nil && !slices.Contains(tagsShownByGitHub, strings.ToLower(m[1])) {
-					add(b.Start, "GitHub hides %s, it looks like an HTML tag", sp.Text)
-				}
-			}
-		}
-
-		for _, l := range d.BlockLinks(b) {
-			t, ok := Resolve(path, l.URL)
-			isSiteRoute := d.Refs.MDX && strings.HasPrefix(l.URL, "/")
-			if !ok || isSiteRoute || (path == "" && t.Path != "") {
-				continue
-			}
-			td := d
-			if t.Path != "" {
-				st := lookup(t.Path)
-				if st == nil {
-					add(linkLine(d, b, l.URL), "link to a missing file: %s", l.URL)
-					continue
-				}
-				if t.Anchor == "" || st.IsDir() || !IsMarkdown(t.Path) {
-					continue
-				}
-				if td = docs[t.Path]; td == nil {
-					src, _ := os.ReadFile(t.Path)
-					td = mdparse.ParseFile(t.Path, string(src))
-					docs[t.Path] = td
-				}
-			}
-			if t.Anchor != "" && FindAnchor(td, t.Anchor) == 0 {
-				add(linkLine(d, b, l.URL), "link to a missing heading: %s", l.URL)
+			if m := reTagName.FindStringSubmatch(sp.Text); m != nil && !slices.Contains(tagsShownByGitHub, strings.ToLower(m[1])) {
+				l.add(b.Start, "GitHub hides %s, it looks like an HTML tag", sp.Text)
 			}
 		}
 	}
-	slices.SortStableFunc(out, func(a, b Finding) int { return a.Line - b.Line })
-	return slices.Compact(out)
+}
+
+func (l *linter) checkLink(d *mdparse.Doc, b *mdparse.Block, link string) {
+	target, ok := Resolve(l.path, link)
+	isSiteRoute := d.Refs.MDX && strings.HasPrefix(link, "/")
+	if !ok || isSiteRoute || (l.path == "" && target.Path != "") {
+		return
+	}
+	book := l.book
+	if target.Path != "" {
+		info := l.lookUp(target.Path)
+		if info == nil {
+			l.add(linkLine(d, *b, link), "link to a missing file: %s", link)
+			return
+		}
+		if target.Anchor == "" || info.IsDir() || !IsMarkdown(target.Path) {
+			return
+		}
+		book = l.openLinked(target.Path)
+	}
+	if target.Anchor != "" && FindAnchor(book, target.Anchor) == 0 {
+		l.add(linkLine(d, *b, link), "link to a missing heading: %s", link)
+	}
+}
+
+func (l *linter) lookUp(path string) fs.FileInfo {
+	info, known := l.files[path]
+	if !known {
+		info, _ = os.Stat(path)
+		l.files[path] = info
+	}
+	return info
+}
+
+func (l *linter) openLinked(path string) *mdparse.Book {
+	if book := l.linked[path]; book != nil {
+		return book
+	}
+	if len(l.linked) >= mostLinkedFilesHeld {
+		clear(l.linked)
+	}
+	source, _ := os.ReadFile(path)
+	l.linked[path] = mdparse.Open(path, string(source))
+	return l.linked[path]
 }
 
 func mayHoldTodo(l string) bool {

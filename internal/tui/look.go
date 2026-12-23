@@ -143,7 +143,7 @@ type zoom struct {
 }
 
 func (m *model) openZoom(u *unit) {
-	z := &zoom{src: strings.Join(m.doc.Blocks[u.block].Code, "\n"), art: u.art}
+	z := &zoom{src: strings.Join(u.block.Code, "\n"), art: u.art}
 	if z.lay(max(m.w-2, 1)); z.c == nil {
 		return
 	}
