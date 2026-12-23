@@ -499,7 +499,7 @@ func (a *architecture) draw() *Canvas {
 		}
 		links = append(links, l)
 		if e.label != "" {
-			legend = append(legend, e.from.part.title+" → "+e.to.part.title+": "+e.label)
+			legend = append(legend, wrapName(e.from.part.title+" → "+e.to.part.title+": "+e.label, w, w)...)
 		}
 	}
 	c := newCanvas(w, h+len(legend))
@@ -542,7 +542,7 @@ func (a *architecture) draw() *Canvas {
 		return c.trimmed(h)
 	}
 	for k, line := range legend {
-		c.text(0, h+k, cut(line, w), Label, 0)
+		c.text(0, h+k, line, Label, 0)
 	}
 	return c
 }

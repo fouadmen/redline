@@ -630,7 +630,7 @@ func legendFor(edges []blockEdge, w int) []string {
 	var out []string
 	for _, e := range edges {
 		if e.edge.label != "" {
-			out = append(out, wrapName(e.from.label+" → "+e.to.label+": "+e.edge.label, max(w, 20), max(w, 20))...)
+			out = append(out, wrapName(e.from.label+" → "+e.to.label+": "+e.edge.label, w, w)...)
 		}
 	}
 	return out

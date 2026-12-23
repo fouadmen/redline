@@ -46,6 +46,8 @@ func TestSequenceFeatures(t *testing.T) {
 		{name: "a long frame title", src: "sequenceDiagram\ncritical Establish a connection to the database\nA->>B: c\nend", shows: []string{"Establish", "database"}, hides: []string{"…"}},
 		{name: "statements on one line", src: "sequenceDiagram\nA->>B: I #9829; you; B->>A: ok", shows: []string{"I ♥ you", "ok"}},
 		{name: "a wrap hint is not text", src: "sequenceDiagram\nA->>B:wrap: words", shows: []string{"words"}, hides: []string{"wrap"}},
+		{name: "an else outside a block", src: "sequenceDiagram\nA->>B: x\nelse later", refusal: "outside a block"},
+		{name: "a loop that never ends", src: "sequenceDiagram\nloop daily\nA->>B: x", refusal: "no `end`"},
 		{name: "an unknown line", src: "sequenceDiagram\nA->>B: x\nsomething else entirely", refusal: "can't read"},
 	})
 }

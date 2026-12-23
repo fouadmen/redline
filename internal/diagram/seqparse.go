@@ -82,6 +82,8 @@ func parseSequence(lines []string) (*sequence, error) {
 	switch {
 	case len(p.s.actors) == 0:
 		return nil, errors.New("this diagram is empty")
+	case p.depth > 0 || p.box != nil:
+		return nil, errors.New("a block has no `end`")
 	case p.creating != nil || p.destroying != nil:
 		return nil, errors.New("create and destroy need a message after them")
 	}
@@ -148,6 +150,9 @@ func (p *sequenceParser) statement(l string) error {
 		p.depth++
 		return nil
 	case "else", "and", "option":
+		if p.depth == 0 {
+			return fmt.Errorf("%q is outside a block", l)
+		}
 		p.s.steps = append(p.s.steps, step{kind: split, text: label(rest), depth: p.depth - 1})
 		return nil
 	case "box":
