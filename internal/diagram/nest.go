@@ -15,16 +15,25 @@ func (b *boxedGroup) size() (int, int) {
 }
 
 func (b *boxedGroup) paint(c *Canvas, _ *node, x0, y0, x1, y1 int) {
-	c.tint(x0, y0, x1, y1, GroupTint, 0)
-	c.box(x0, y0, x1, y1, "╭╮╰╯─│", Frame, 0)
-	c.addJunctions(x0, y0, x1, y1, Frame, 0)
+	frame := rect{x0, y0, x1, y1}
+	c.openFrame(frame, 0)
 	c.copyFrom(b.art, x0+(x1-x0+1-b.art.W)/2, y0+(y1-y0+1-b.art.H)/2, GroupTint)
-	if b.title != "" {
-		c.frameTitle(x0, x1, y0, b.title)
+	c.closeFrame(frame, b.title)
+}
+
+func (c *Canvas) openFrame(r rect, background uint32) {
+	c.tint(r.x0, r.y0, r.x1, r.y1, GroupTint, background)
+	c.box(r.x0, r.y0, r.x1, r.y1, "╭╮╰╯─│", Frame, 0)
+}
+
+func (c *Canvas) closeFrame(r rect, title string) {
+	c.addJunctions(r.x0, r.y0, r.x1, r.y1, Frame, 0)
+	if title != "" {
+		c.frameTitle(r.x0, r.x1, r.y0, title)
 	}
 }
 
-func crossed(p Cell) bool { return p.Role == Line || p.Ch == "┴" || p.Ch == "┬" }
+func crossed(p Cell) bool { return p.Role == Line || p.Role == Arrow || p.Ch == "┴" || p.Ch == "┬" }
 
 func (c *Canvas) frameTitle(x0, x1, y int, title string) {
 	text := " " + cut(title, x1-x0-3) + " "

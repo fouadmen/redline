@@ -583,8 +583,7 @@ func (d *blockDiagram) draw() *Canvas {
 	c := newCanvas(d.root.w, d.root.h+len(legend))
 	d.each(d.root, func(b *block) {
 		if b.group {
-			c.tint(b.box.x0, b.box.y0, b.box.x1, b.box.y1, GroupTint, b.bg)
-			c.box(b.box.x0, b.box.y0, b.box.x1, b.box.y1, "╭╮╰╯─│", Frame, 0)
+			c.openFrame(b.box, b.bg)
 		}
 	})
 	var placed []routed
@@ -594,12 +593,7 @@ func (d *blockDiagram) draw() *Canvas {
 	}
 	d.each(d.root, func(b *block) {
 		switch {
-		case b.space:
-		case b.group:
-			c.addJunctions(b.box.x0, b.box.y0, b.box.x1, b.box.y1, Frame, 0)
-			if b.label != "" {
-				c.frameTitle(b.box.x0, b.box.x1, b.box.y0, b.label)
-			}
+		case b.space, b.group:
 		default:
 			n := &node{label: b.label, shape: b.shape, lines: b.lines, hue: hues[b], bg: b.bg, fg: b.fg}
 			if b.points != nil {
@@ -609,9 +603,17 @@ func (d *blockDiagram) draw() *Canvas {
 			c.node(n, b.box.x0, b.box.y0, b.box.x1, b.box.y1)
 		}
 	})
+	for _, l := range placed {
+		c.arrowTips(l)
+	}
+	d.each(d.root, func(b *block) {
+		if b.group {
+			c.closeFrame(b.box, b.label)
+		}
+	})
 	missed := len(unrouted)
 	for _, l := range placed {
-		if !c.finishLink(l, walls) {
+		if !c.labelPath(l, walls) {
 			missed++
 		}
 	}

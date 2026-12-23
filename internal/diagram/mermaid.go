@@ -47,6 +47,8 @@ func Mermaid(src string, maxW int) (c *Canvas, err error) {
 		return drawC4(kind, lines[1:], maxW)
 	case "sequenceDiagram":
 		return drawSequence(lines[1:], maxW)
+	case "architecture", "architecture-beta":
+		return drawArchitecture(lines, maxW)
 	case "block", "block-beta":
 		return drawBlocks(src, maxW)
 	case "kanban":

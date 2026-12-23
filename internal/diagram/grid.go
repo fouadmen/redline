@@ -291,7 +291,7 @@ func arrowTip(head string, p point, box rect) string {
 	return ""
 }
 
-func (c *Canvas) finishLink(l routed, walls []rect) (placed bool) {
+func (c *Canvas) arrowTips(l routed) {
 	ends := [2]struct {
 		head string
 		at   point
@@ -303,7 +303,6 @@ func (c *Canvas) finishLink(l routed, walls []rect) (placed bool) {
 			c.at(end.at.x, end.at.y).Bg = l.color
 		}
 	}
-	return l.label == "" || c.labelPath(l, walls)
 }
 
 func (c *Canvas) free(x, y, w int, walls []rect) bool {
@@ -311,7 +310,8 @@ func (c *Canvas) free(x, y, w int, walls []rect) bool {
 		return false
 	}
 	for i := x; i < x+w; i++ {
-		if c.at(i, y).Role == Arrow || c.at(i, y).Role == Label || slices.ContainsFunc(walls, func(r rect) bool { return r.holds(i, y) }) {
+		role := c.at(i, y).Role
+		if role == Arrow || role == Label || role == FrameTitle || slices.ContainsFunc(walls, func(r rect) bool { return r.holds(i, y) }) {
 			return false
 		}
 	}
@@ -319,6 +319,9 @@ func (c *Canvas) free(x, y, w int, walls []rect) bool {
 }
 
 func (c *Canvas) labelPath(l routed, walls []rect) bool {
+	if l.label == "" {
+		return true
+	}
 	text := " " + l.label + " "
 	w := width(text)
 	best, room := point{}, -1
