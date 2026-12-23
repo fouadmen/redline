@@ -17,7 +17,7 @@ func Mermaid(src string, maxW int) (c *Canvas, err error) {
 	heading := ""
 	defer func() {
 		if r := recover(); r != nil {
-			c, err = nil, fmt.Errorf("this diagram is too unusual to draw: %v", r)
+			c, err = nil, drawingError(r)
 		} else if err == nil {
 			c = titled(c, heading, maxW)
 		}

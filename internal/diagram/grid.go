@@ -51,7 +51,7 @@ func newRouter(w, h int, walls, groups []rect) *router {
 	r.xs = lines(all, w, func(b rect) (int, int) { return b.x0, b.x1 })
 	r.ys = lines(all, h, func(b rect) (int, int) { return b.y0, b.y1 })
 	if len(r.xs)*len(r.ys) > maxLattice {
-		panic("it is too big")
+		panic(tooBigError{})
 	}
 	r.cost = make([]int32, len(r.xs)*len(r.ys)*4)
 	r.prev = make([]int32, len(r.cost))

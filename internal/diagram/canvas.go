@@ -1,6 +1,7 @@
 package diagram
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -77,9 +78,20 @@ const maxCanvasCells = 1 << 20
 
 func tooBig(w, h int) bool { return w < 0 || h < 0 || h > 0 && w > maxCanvasCells/h }
 
+type tooBigError struct{}
+
+func (tooBigError) Error() string { return "this diagram is too big to draw" }
+
+func drawingError(recovered any) error {
+	if big, ok := recovered.(tooBigError); ok {
+		return big
+	}
+	return fmt.Errorf("this diagram is too unusual to draw: %v", recovered)
+}
+
 func newCanvas(w, h int) *Canvas {
 	if tooBig(w, h) {
-		panic("it is too big")
+		panic(tooBigError{})
 	}
 	return &Canvas{W: w, H: h, Cells: make([]Cell, w*h), wires: map[int][]wire{}}
 }

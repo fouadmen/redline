@@ -22,6 +22,7 @@ const (
 	borderless
 	openSided
 	forkShape
+	unseen
 )
 
 type row struct {
@@ -54,6 +55,14 @@ type nodeContent interface {
 	paint(c *Canvas, n *node, x0, y0, x1, y1 int)
 }
 
+type portFinder interface {
+	port(name string, w, h int) (x, y int, ok bool)
+}
+
+type loopWriter interface{ writeLoop(text string) }
+
+type turnable interface{ face(across bool) }
+
 type edge struct {
 	from, to         *node
 	label            string
@@ -65,10 +74,12 @@ type edge struct {
 	lines            []string
 	lineColor        uint32
 	fromText, toText string
+	fromPort, toPort string
 }
 
 type cluster struct {
 	id, title  string
+	bg         uint32
 	parent     *cluster
 	kids       []*cluster
 	nodes      []*node
@@ -159,11 +170,14 @@ func (g *graph) draw(maxW int) *Canvas {
 func (g *graph) writeLoopsInTheirNodes() {
 	for _, e := range g.edges {
 		n := e.from
-		if n != e.to || e.hidden || n.content != nil || n.shape == start || n.shape == end {
+		box, writable := n.content.(loopWriter)
+		if n != e.to || e.hidden || n.content != nil && !writable || n.shape == start || n.shape == end {
 			continue
 		}
 		text := "↻ " + strings.Join(strings.Fields(e.fromText+" "+e.label+" "+e.toText), " ")
 		switch {
+		case writable:
+			box.writeLoop(strings.TrimSpace(text))
 		case n.prose != nil:
 			n.prose = append(n.prose, row{text: text})
 		case n.shape == table:
@@ -279,8 +293,11 @@ func (g *graph) fit(maxW int) *Canvas {
 		tries = append(tries, try{dir: "TB", wrap: 22, gap: 2, most: most})
 	}
 	if g.bulky {
-		tries = []try{{dir: g.dir, wrap: 30, gap: 3}, {dir: "TB", wrap: 22, gap: 2, most: maxW},
-			{dir: "TB", wrap: 22, gap: 2, most: maxW / 2}, {dir: "TB", wrap: 16, gap: 1, most: maxW / 3}, {dir: "LR", wrap: 16, gap: 2}}
+		tries = []try{{dir: g.dir, wrap: 30, gap: 3}}
+		for fifths := 5; fifths >= 2; fifths-- {
+			tries = append(tries, try{dir: "TB", wrap: 22, gap: 2, most: maxW * fifths / 5})
+		}
+		tries = append(tries, try{dir: "TB", wrap: 16, gap: 1, most: maxW / 3}, try{dir: "LR", wrap: 16, gap: 2})
 	}
 	var best *Canvas
 	for i, t := range tries {
@@ -359,6 +376,9 @@ func (l *layout) measure() {
 		switch {
 		case n.content != nil:
 			n.lines = nil
+			if turner, ok := n.content.(turnable); ok {
+				turner.face(l.across)
+			}
 			w, h = n.content.size()
 		case n.shape == start || n.shape == end:
 			n.lines = nil

@@ -266,6 +266,41 @@ func (l *layout) ports() {
 			spread(s, s.in, true)
 		}
 	}
+	l.aimAtPorts()
+}
+
+func (l *layout) aimAtPorts() {
+	for _, k := range l.links {
+		fromPort, toPort := k.e.fromPort, k.e.toPort
+		if k.e.back {
+			fromPort, toPort = toPort, fromPort
+		}
+		if at, ok := l.portSpot(k.from, fromPort); ok {
+			k.fromP = at
+		}
+		if at, ok := l.portSpot(k.to, toPort); ok {
+			k.toP = at
+		}
+	}
+}
+
+func (l *layout) portSpot(s *slot, name string) (int, bool) {
+	if name == "" || s.n == nil {
+		return 0, false
+	}
+	content, ok := s.n.content.(portFinder)
+	if !ok {
+		return 0, false
+	}
+	w, h := s.size, s.main
+	if l.across {
+		w, h = h, w
+	}
+	x, y, ok := content.port(name, w, h)
+	if l.across {
+		x = y
+	}
+	return l.start(s) + x, ok
 }
 
 func (l *layout) tracks(g *gap, r []*slot) {
@@ -405,7 +440,11 @@ func (l *layout) paint() *Canvas {
 		m0 := l.rankAt[k.min] - before.trail - depthStart(k)*l.pitch() + l.pitch() - 1
 		m1 := l.rankAt[k.max] + l.rankLen[k.max] - 1 + after.lead + (depthEnd(k)-1)*l.pitch() + 1
 		x0, y0, x1, y1 := l.rect(m0, l.pos[k.left], m1, l.pos[k.right])
-		c.tint(x0, y0, x1, y1, GroupTint, 0)
+		if k.bg != 0 {
+			c.tint(x0, y0, x1, y1, 1, k.bg)
+		} else {
+			c.tint(x0, y0, x1, y1, GroupTint, 0)
+		}
 		frame := "╭╮╰╯─│"
 		if k.dashed {
 			frame = "╭╮╰╯╌╎"
@@ -590,6 +629,9 @@ func (c *Canvas) addJunctions(x0, y0, x1, y1 int, role Role, hue int8) {
 }
 
 func (c *Canvas) node(n *node, x0, y0, x1, y1 int) {
+	if n.shape == unseen {
+		return
+	}
 	for y := y0; y <= y1; y++ {
 		for x := x0; x <= x1; x++ {
 			p := c.at(x, y)

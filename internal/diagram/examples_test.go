@@ -11,6 +11,7 @@ import (
 type example struct {
 	name, src, refusal string
 	wants              []string
+	anyWidth           bool
 }
 
 func examples(t testing.TB, file string) []example {
@@ -27,7 +28,9 @@ func examples(t testing.TB, file string) []example {
 		if refusal, refused := strings.CutPrefix(meta, "refused: "); refused {
 			e.refusal = refusal
 		} else if meta != "" {
-			e.wants = strings.Split(meta, " | ")
+			if meta, e.anyWidth = strings.CutPrefix(meta, "any-width | "); meta != "" {
+				e.wants = strings.Split(meta, " | ")
+			}
 		}
 		out = append(out, e)
 	}
@@ -82,7 +85,7 @@ func sweep(t *testing.T, file string, draw drawer, texts func(src string) []stri
 			}
 			widths = append(widths, c.W)
 		}
-		if len(widths) == 0 {
+		if len(widths) == 0 || e.anyWidth {
 			continue
 		}
 		narrowest := slices.Min(widths)
