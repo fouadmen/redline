@@ -1,7 +1,6 @@
 package diagram
 
 import (
-	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -10,8 +9,9 @@ import (
 )
 
 var (
-	reArt  = regexp.MustCompile(`\+[-=]{2,}|[-=]{2,}\+|[-=]{2,}>|<[-=]{2,}|\.[-]{3,}\.|'[-]{3,}'`)
-	reTree = regexp.MustCompile("^[\\s│|]*(?:[├└╰]─+|[|+`]--+)\\s*[^\\s─+-]")
+	reArt      = onFirstUse(`\+[-=]{2,}|[-=]{2,}\+|[-=]{2,}>|<[-=]{2,}|\.[-]{3,}\.|'[-]{3,}'`)
+	reTreeStem = onFirstUse("^[\\s│├└╰─|+`┬-]*")
+	reTree     = onFirstUse("^[\\s│|]*(?:[├└╰]─+|[|+`]--+)\\s*[^\\s─+-]")
 )
 
 func ASCII(lines []string) (*Canvas, bool) {
@@ -22,10 +22,10 @@ func ASCII(lines []string) (*Canvas, bool) {
 				marks++
 			}
 		}
-		if reArt.MatchString(l) {
+		if reArt().MatchString(l) {
 			art++
 		}
-		if reTree.MatchString(l) {
+		if reTree().MatchString(l) {
 			trees++
 		}
 	}
@@ -36,6 +36,9 @@ func ASCII(lines []string) (*Canvas, bool) {
 	w := 0
 	for _, l := range lines {
 		w = max(w, width(l))
+	}
+	if tooBig(max(w, 1), max(len(lines), 1)) {
+		return nil, false
 	}
 	c := newCanvas(max(w, 1), max(len(lines), 1))
 	for y, l := range lines {
@@ -337,9 +340,9 @@ func (a *art2) tree(lines []string) {
 	for y, l := range lines {
 		x := 0
 		rest := l
-		if loc := regexp.MustCompile("^[\\s│├└╰─|+`┬-]*").FindStringIndex(l); loc != nil {
-			x = width(l[:loc[1]])
-			rest = l[loc[1]:]
+		if stem := len(reTreeStem().FindString(l)); stem > 0 {
+			x = width(l[:stem])
+			rest = l[stem:]
 		}
 		name, note := rest, ""
 		if i := strings.Index(rest, "  "); i > 0 {

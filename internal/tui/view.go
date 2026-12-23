@@ -652,17 +652,15 @@ func (m *model) paintHelp(h int) {
 }
 
 func (z *zoom) lay(w int) {
-	if z.art {
+	draw := z.artist.draw
+	if z.turned {
+		draw = z.artist.drawTurned
+	}
+	if draw == nil {
 		if c, ok := diagram.ASCII(strings.Split(clean(z.src), "\n")); ok {
 			z.c = c
 		}
-		return
-	}
-	src := z.src
-	if z.turned%2 == 1 {
-		src = diagram.Turn(src)
-	}
-	if c, err := diagram.Mermaid(src, w); err == nil {
+	} else if c, err := draw(z.src, w); err == nil {
 		z.c = c
 	}
 }
@@ -680,7 +678,7 @@ func (m *model) paintZoom() {
 	if z.c.W > w || z.c.H > h {
 		hs = append(hs, hint{"h j k l", "move"})
 	}
-	if !z.art {
+	if z.c.CanTurn {
 		hs = append(hs, hint{"r", "turn"})
 	}
 	hs = append(hs, hint{"y", "copy the source"})

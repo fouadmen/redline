@@ -482,8 +482,8 @@ func (m *model) zoomKey(k string) {
 		m.copy(z.src)
 		m.say("Copied the source.")
 	case "r":
-		if !z.art {
-			z.turned++
+		if z.c.CanTurn {
+			z.turned = !z.turned
 			z.x, z.y = 0, 0
 			z.lay(max(m.w-2, 1))
 		}

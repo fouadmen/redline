@@ -88,7 +88,7 @@ func (r *renderer) measure(units []unit, b *mdparse.Block, capital bool) []unit 
 	case look == lookDrawing:
 		lines, drawing := r.drawDrawing(b, room.wide)
 		u.rows, u.w = len(lines), widest(lines)+room.indent
-		u.drawing, u.art = drawing, drawing && !isMermaid(b)
+		u.drawing, u.art = drawing, drawing && !isDiagram(b)
 		u.centered = drawing && room.indent == 0 && !u.art && hasBoxes(lines)
 	case look == lookFormula:
 		lines := r.drawFormula(b, room)

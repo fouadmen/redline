@@ -10,10 +10,27 @@ import (
 
 var languagesOfDrawings = []string{"", "text", "txt", "ascii", "plain", "plaintext", "diagram", "art"}
 
-func isMermaid(b *mdparse.Block) bool { return strings.EqualFold(b.Lang, "mermaid") }
+type artist struct {
+	draw, drawTurned func(src string, maxW int) (*diagram.Canvas, error)
+}
+
+func artistFor(b *mdparse.Block) (a artist, ok bool) {
+	switch strings.ToLower(b.Lang) {
+	case "mermaid", "mmd":
+		return artist{diagram.Mermaid, diagram.TurnedMermaid}, true
+	case "dot", "graphviz", "gv":
+		return artist{diagram.Dot, diagram.TurnedDot}, true
+	}
+	return artist{}, false
+}
+
+func isDiagram(b *mdparse.Block) bool {
+	_, ok := artistFor(b)
+	return ok
+}
 
 func isDrawing(b *mdparse.Block) bool {
-	return b.Kind == mdparse.KCode && (isMermaid(b) || slices.Contains(languagesOfDrawings, strings.ToLower(b.Lang)) && hasLineArt(b.Code))
+	return b.Kind == mdparse.KCode && (isDiagram(b) || slices.Contains(languagesOfDrawings, strings.ToLower(b.Lang)) && hasLineArt(b.Code))
 }
 
 func hasLineArt(code []string) bool {
@@ -27,8 +44,8 @@ func (r *renderer) drawDrawing(b *mdparse.Block, wide int) (lines []line, isDraw
 		indent := r.wide - wide
 		return r.drawCode(b, innerRoom{indent, max(r.room-indent, minRoom), wide})
 	}
-	if isMermaid(b) {
-		c, err := diagram.Mermaid(strings.Join(b.Code, "\n"), wide)
+	if artist, ok := artistFor(b); ok {
+		c, err := artist.draw(strings.Join(b.Code, "\n"), wide)
 		if err == nil {
 			return r.canvas(c, wide), true
 		}

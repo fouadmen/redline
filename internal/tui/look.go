@@ -136,14 +136,15 @@ func (p *program) run(in *os.File) error {
 
 type zoom struct {
 	src    string
-	art    bool
+	artist artist
 	c      *diagram.Canvas
 	x, y   int
-	turned int
+	turned bool
 }
 
 func (m *model) openZoom(u *unit) {
-	z := &zoom{src: strings.Join(u.block.Code, "\n"), art: u.art}
+	z := &zoom{src: strings.Join(u.block.Code, "\n")}
+	z.artist, _ = artistFor(u.block)
 	if z.lay(max(m.w-2, 1)); z.c == nil {
 		return
 	}

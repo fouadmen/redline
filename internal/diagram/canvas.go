@@ -1,8 +1,10 @@
 package diagram
 
 import (
+	"fmt"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/x/ansi"
 	"github.com/rivo/uniseg"
@@ -42,16 +44,18 @@ const (
 func (c Cell) HasNodeTint() bool { return c.Tint > NoTint }
 
 type Canvas struct {
-	W, H  int
-	Cells []Cell
-	wires map[int][]wire
+	W, H    int
+	Cells   []Cell
+	CanTurn bool
+	wires   map[int][]wire
 }
 
 type wire struct {
-	src, dst int
-	mask     uint8
-	kind     lineKind
-	hue      int8
+	src, dst  int
+	mask      uint8
+	kind      lineKind
+	hue       int8
+	lineColor uint32
 }
 
 func (w wire) joins(o wire) bool { return w.src == o.src || w.dst != 0 && w.dst == o.dst }
@@ -71,7 +75,25 @@ const (
 	west
 )
 
+const maxCanvasCells = 1 << 20
+
+func tooBig(w, h int) bool { return w < 0 || h < 0 || h > 0 && w > maxCanvasCells/h }
+
+type tooBigError struct{}
+
+func (tooBigError) Error() string { return "this diagram is too big to draw" }
+
+func drawingError(recovered any) error {
+	if big, ok := recovered.(tooBigError); ok {
+		return big
+	}
+	return fmt.Errorf("this diagram is too unusual to draw: %v", recovered)
+}
+
 func newCanvas(w, h int) *Canvas {
+	if tooBig(w, h) {
+		panic(tooBigError{})
+	}
 	return &Canvas{W: w, H: h, Cells: make([]Cell, w*h), wires: map[int][]wire{}}
 }
 
@@ -145,19 +167,22 @@ func width(s string) int {
 }
 
 func (c *Canvas) box(x0, y0, x1, y1 int, glyphs string, role Role, hue int8) {
-	g := []rune(glyphs)
+	var g [6]string
+	for i := range g {
+		g[i] = nthRune(glyphs, i)
+	}
 	for x := x0 + 1; x < x1; x++ {
-		c.put(x, y0, string(g[4]), role, hue)
-		c.put(x, y1, string(g[4]), role, hue)
+		c.put(x, y0, g[4], role, hue)
+		c.put(x, y1, g[4], role, hue)
 	}
 	for y := y0 + 1; y < y1; y++ {
-		c.put(x0, y, string(g[5]), role, hue)
-		c.put(x1, y, string(g[5]), role, hue)
+		c.put(x0, y, g[5], role, hue)
+		c.put(x1, y, g[5], role, hue)
 	}
-	c.put(x0, y0, string(g[0]), role, hue)
-	c.put(x1, y0, string(g[1]), role, hue)
-	c.put(x0, y1, string(g[2]), role, hue)
-	c.put(x1, y1, string(g[3]), role, hue)
+	c.put(x0, y0, g[0], role, hue)
+	c.put(x1, y0, g[1], role, hue)
+	c.put(x0, y1, g[2], role, hue)
+	c.put(x1, y1, g[3], role, hue)
 }
 
 func (c *Canvas) line(x0, y0, x1, y1 int, w wire) {
@@ -242,6 +267,9 @@ func (c *Canvas) settle() {
 		}
 		p := &c.Cells[i]
 		p.Ch, p.Role, p.Hue, p.Cont = glyph(w.mask, w.kind), Line, w.hue, false
+		if w.lineColor != 0 {
+			p.Bg = w.lineColor
+		}
 	}
 }
 
@@ -263,7 +291,17 @@ func glyph(mask uint8, kind lineKind) string {
 	if kind == thick {
 		set = heavy
 	}
-	return string([]rune(set)[mask])
+	return nthRune(set, int(mask))
+}
+
+func nthRune(s string, n int) string {
+	for i, r := range s {
+		if n == 0 {
+			return s[i : i+utf8.RuneLen(r)]
+		}
+		n--
+	}
+	return ""
 }
 
 func maskOf(r rune) uint8 {

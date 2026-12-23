@@ -3,12 +3,11 @@ package diagram
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 )
 
-var rePie = regexp.MustCompile(`^"([^"]*)"\s*:\s*([\d.]+)$`)
+var rePie = onFirstUse(`^"([^"]*)"\s*:\s*([\d.]+)$`)
 
 func drawPie(lines []string, maxW int) (*Canvas, error) {
 	type slice struct {
@@ -25,12 +24,20 @@ func drawPie(lines []string, maxW int) (*Canvas, error) {
 			title = label(t)
 			continue
 		}
-		if m := rePie.FindStringSubmatch(l); m != nil {
-			v, _ := strconv.ParseFloat(m[2], 64)
-			ss = append(ss, slice{label(m[1]), v})
-			sum += v
-			names = max(names, width(label(m[1])))
+		if l == "" {
+			continue
 		}
+		m := rePie().FindStringSubmatch(l)
+		if m == nil {
+			return nil, fmt.Errorf("can't read %q", l)
+		}
+		v, err := strconv.ParseFloat(m[2], 64)
+		if err != nil {
+			return nil, fmt.Errorf("can't read %q", l)
+		}
+		ss = append(ss, slice{label(m[1]), v})
+		sum += v
+		names = max(names, width(label(m[1])))
 	}
 	if len(ss) == 0 || sum == 0 {
 		return nil, errors.New("this chart has no values")
@@ -61,6 +68,23 @@ func drawPie(lines []string, maxW int) (*Canvas, error) {
 	return c, nil
 }
 
+func mindmapText(t string) string {
+	if i := strings.Index(t, ":::"); i > 0 {
+		t = strings.TrimSpace(t[:i])
+	}
+	for _, b := range [...][2]string{{"))", "(("}, {")", "("}} {
+		if j := strings.Index(t, b[0]); j >= 0 && strings.HasSuffix(t[j+len(b[0]):], b[1]) {
+			return t[j+len(b[0]) : len(t)-len(b[1])]
+		}
+	}
+	for _, b := range brackets {
+		if j := strings.Index(t, b.open); j >= 0 && strings.HasSuffix(t[j+len(b.open):], b.close) {
+			return t[j+len(b.open) : len(t)-len(b.close)]
+		}
+	}
+	return t
+}
+
 func drawMindmap(src string) (*Canvas, error) {
 	type item struct {
 		depth int
@@ -68,9 +92,9 @@ func drawMindmap(src string) (*Canvas, error) {
 	}
 	var items []item
 	var indents []int
-	for i, l := range strings.Split(src, "\n") {
+	for i, l := range indentedLines(src) {
 		t := strings.TrimSpace(l)
-		if t == "" || strings.HasPrefix(t, "%%") || t == "mindmap" && i < 5 || strings.HasPrefix(t, "::") {
+		if t == "mindmap" && i == 0 || strings.HasPrefix(t, "::") {
 			continue
 		}
 		in := len(l) - len(strings.TrimLeft(l, " \t"))
@@ -78,13 +102,7 @@ func drawMindmap(src string) (*Canvas, error) {
 			indents = indents[:len(indents)-1]
 		}
 		indents = append(indents, in)
-		for _, b := range brackets {
-			if j := strings.Index(t, b.open); j >= 0 && strings.HasSuffix(t, b.close) {
-				t = t[j+len(b.open) : len(t)-len(b.close)]
-				break
-			}
-		}
-		items = append(items, item{len(indents) - 1, strings.ReplaceAll(label(t), "\n", " ")})
+		items = append(items, item{len(indents) - 1, strings.ReplaceAll(label(mindmapText(t)), "\n", " ")})
 	}
 	if len(items) == 0 {
 		return nil, errors.New("this diagram is empty")

@@ -42,7 +42,7 @@ func frontMatterAndLines(src string) (front string, headerFirst []chartLine, err
 	if hasEndlessWord(src) {
 		return "", nil, chartError("a word in this chart is too long to draw")
 	}
-	src = reDirective.ReplaceAllString(strings.ReplaceAll(src, "\r", ""), "")
+	src = reDirective().ReplaceAllString(strings.ReplaceAll(src, "\r", ""), "")
 	if t := strings.TrimSpace(src); strings.HasPrefix(t, "---\n") {
 		if i := strings.Index(t[4:], "\n---"); i >= 0 {
 			front, src = t[4:4+i], t[4+i+4:]

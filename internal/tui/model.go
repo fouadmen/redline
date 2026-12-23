@@ -347,7 +347,7 @@ func (m *model) resize(w, h int) {
 		m.scr.shown = nil
 		return
 	}
-	if m.zoom != nil && !m.zoom.art && w != m.w {
+	if m.zoom != nil && w != m.w {
 		m.zoom.lay(max(w-2, 1))
 	}
 	m.w, m.h, m.helpTop = w, h, 0

@@ -3,6 +3,7 @@ package diagram
 import (
 	"cmp"
 	"slices"
+	"strings"
 )
 
 type shape uint8
@@ -18,6 +19,10 @@ const (
 	end
 	table
 	note
+	borderless
+	openSided
+	forkShape
+	unseen
 )
 
 type row struct {
@@ -26,14 +31,18 @@ type row struct {
 }
 
 type node struct {
-	id      string
-	label   string
-	shape   shape
-	rows    []row
-	cl      *cluster
-	classes []string
-	fg, bg  uint32
-	hue     int8
+	id          string
+	label       string
+	shape       shape
+	rows        []row
+	cl          *cluster
+	classes     []string
+	fg, bg      uint32
+	borderColor uint32
+	prose       []row
+	glyphs      string
+	hue         int8
+	content     nodeContent
 
 	lines      []string
 	main, size int
@@ -41,22 +50,42 @@ type node struct {
 	out, in    []*edge
 }
 
+type nodeContent interface {
+	size() (w, h int)
+	paint(c *Canvas, n *node, x0, y0, x1, y1 int)
+}
+
+type portFinder interface {
+	port(name string, w, h int) (x, y int, ok bool)
+}
+
+type loopWriter interface{ writeLoop(text string) }
+
+type turnable interface{ face(across bool) }
+
 type edge struct {
-	from, to   *node
-	label      string
-	kind       lineKind
-	head, tail string
-	length     int
-	hidden     bool
-	back       bool
-	lines      []string
+	from, to         *node
+	label            string
+	kind             lineKind
+	head, tail       string
+	length           int
+	hidden           bool
+	back             bool
+	lines            []string
+	lineColor        uint32
+	fromText, toText string
+	fromPort, toPort string
 }
 
 type cluster struct {
-	id, title string
-	parent    *cluster
-	kids      []*cluster
-	nodes     []*node
+	id, title  string
+	bg         uint32
+	parent     *cluster
+	kids       []*cluster
+	nodes      []*node
+	ownDir     string
+	dashed     bool
+	concurrent bool
 
 	min, max    int
 	left, right int
@@ -64,11 +93,13 @@ type cluster struct {
 }
 
 type graph struct {
-	dir      string
-	nodes    []*node
-	byID     map[string]*node
-	edges    []*edge
-	clusters []*cluster
+	dir             string
+	nodes           []*node
+	byID            map[string]*node
+	edges           []*edge
+	clusters        []*cluster
+	edgesNameGroups bool
+	bulky           bool
 }
 
 func newGraph() *graph { return &graph{dir: "TB", byID: map[string]*node{}} }
@@ -112,6 +143,11 @@ type try struct {
 }
 
 func (g *graph) draw(maxW int) *Canvas {
+	if g.edgesNameGroups {
+		g.boxGroups(maxW)
+		g.moveGroupEdgesInside()
+	}
+	g.writeLoopsInTheirNodes()
 	parts := g.parts()
 	if len(parts) == 0 {
 		return nil
@@ -129,6 +165,28 @@ func (g *graph) draw(maxW int) *Canvas {
 		return cs[0]
 	}
 	return pack(cs, maxW)
+}
+
+func (g *graph) writeLoopsInTheirNodes() {
+	for _, e := range g.edges {
+		n := e.from
+		box, writable := n.content.(loopWriter)
+		if n != e.to || e.hidden || n.content != nil && !writable || n.shape == start || n.shape == end {
+			continue
+		}
+		text := "↻ " + strings.Join(strings.Fields(e.fromText+" "+e.label+" "+e.toText), " ")
+		switch {
+		case writable:
+			box.writeLoop(strings.TrimSpace(text))
+		case n.prose != nil:
+			n.prose = append(n.prose, row{text: text})
+		case n.shape == table:
+			n.rows = append(n.rows, row{text: text})
+		default:
+			n.label += "\n" + strings.TrimSpace(text)
+		}
+		e.hidden = true
+	}
 }
 
 func (g *graph) parts() []*graph {
@@ -165,7 +223,7 @@ func (g *graph) parts() []*graph {
 	part := func(n *node) *graph {
 		r := find(of[n])
 		if byRoot[r] == nil {
-			byRoot[r] = &graph{dir: g.dir}
+			byRoot[r] = &graph{dir: g.dir, bulky: g.bulky}
 			out = append(out, byRoot[r])
 		}
 		return byRoot[r]
@@ -234,6 +292,13 @@ func (g *graph) fit(maxW int) *Canvas {
 	for _, most := range []int{maxW, maxW * 3 / 4, maxW / 2} {
 		tries = append(tries, try{dir: "TB", wrap: 22, gap: 2, most: most})
 	}
+	if g.bulky {
+		tries = []try{{dir: g.dir, wrap: 30, gap: 3}}
+		for fifths := 5; fifths >= 2; fifths-- {
+			tries = append(tries, try{dir: "TB", wrap: 22, gap: 2, most: maxW * fifths / 5})
+		}
+		tries = append(tries, try{dir: "TB", wrap: 16, gap: 1, most: maxW / 3}, try{dir: "LR", wrap: 16, gap: 2})
+	}
 	var best *Canvas
 	for i, t := range tries {
 		if len(g.nodes) > 60 && i > 0 && t.most != maxW {
@@ -247,7 +312,7 @@ func (g *graph) fit(maxW int) *Canvas {
 			}
 		}
 		if c.W <= maxW {
-			if i < 4 && c.H > 60 && c.H > c.W {
+			if i < 4 && !g.bulky && c.H > 60 && c.H > c.W {
 				for _, t2 := range tries[4:8] {
 					if c2 := g.lay(t2); c2.W <= maxW && c2.H*3 < c.H*2 {
 						return c2
@@ -308,11 +373,20 @@ func (l *layout) measure() {
 			n.hue = int8(i%Hues) + 1
 		}
 		w, h := 0, 0
-		switch n.shape {
-		case start, end:
+		switch {
+		case n.content != nil:
+			n.lines = nil
+			if turner, ok := n.content.(turnable); ok {
+				turner.face(l.across)
+			}
+			w, h = n.content.size()
+		case n.shape == start || n.shape == end:
 			n.lines = nil
 			w, h = 3, 1
-		case table:
+		case n.shape == table:
+			if n.prose != nil {
+				n.rows = wrapRows(n.prose, max(l.wrap, 16))
+			}
 			w, h = tableSize(n)
 		default:
 			n.lines = wrapText(n.label, l.wrap)
@@ -324,6 +398,8 @@ func (l *layout) measure() {
 				h++
 			case double:
 				w += 2
+			case borderless:
+				w, h = w-2, h-2
 			}
 		}
 		if k := arrive[n]; k > 1 && !l.across && n.shape != start && n.shape != end {
@@ -346,7 +422,66 @@ func (l *layout) measure() {
 		if e.lines = nil; e.label != "" {
 			e.lines = wrapName(e.label, max(l.wrap*2/3, 10), 22)
 		}
+		switch {
+		case e.fromText == "" && e.toText == "":
+		case l.across && len(e.lines) < 2:
+			e.lines = oneLine(e.fromText, e.label, e.toText)
+		default:
+			e.lines = stackEnds(e.fromText, e.lines, e.toText)
+		}
 	}
+}
+
+func oneLine(parts ...string) []string {
+	return []string{strings.Join(strings.Fields(strings.Join(parts, " ")), " ")}
+}
+
+func stackEnds(top string, middle []string, bottom string) []string {
+	var out []string
+	if top != "" {
+		out = append(out, top)
+	}
+	out = append(out, middle...)
+	if bottom != "" {
+		out = append(out, bottom)
+	}
+	return out
+}
+
+func (l *layout) labelLinesFacingEnds(e *edge) []string {
+	drawnBackwards := e.back != (l.dir == "BT" || l.dir == "RL")
+	if !drawnBackwards || e.fromText == "" && e.toText == "" {
+		return e.lines
+	}
+	var middle []string
+	if e.label != "" {
+		middle = wrapName(e.label, max(l.wrap*2/3, 10), 22)
+	}
+	if l.across && len(middle) < 2 {
+		return oneLine(e.toText, e.label, e.fromText)
+	}
+	return stackEnds(e.toText, middle, e.fromText)
+}
+
+func wrapRows(prose []row, w int) []row {
+	keys := 0
+	for _, r := range prose {
+		keys = max(keys, width(r.lead))
+	}
+	if keys > 0 {
+		w = max(w-keys-2, 14)
+	}
+	var out []row
+	for _, r := range prose {
+		for i, text := range wrapName(r.text, w, w) {
+			lead := r.lead
+			if i > 0 {
+				lead = ""
+			}
+			out = append(out, row{lead: lead, text: text, rule: r.rule})
+		}
+	}
+	return out
 }
 
 func tableSize(n *node) (w, h int) {
@@ -358,11 +493,15 @@ func tableSize(n *node) (w, h int) {
 	if c > 0 {
 		w += 2
 	}
-	w = max(w, width(n.label)) + 4
-	if len(n.rows) == 0 {
-		return w, 3
+	titles := strings.Count(n.label, "\n") + 1
+	for title := range strings.SplitSeq(n.label, "\n") {
+		w = max(w, width(title))
 	}
-	return w, len(n.rows) + 4
+	w += 4
+	if len(n.rows) == 0 {
+		return w, titles + 2
+	}
+	return w, len(n.rows) + titles + 3
 }
 
 func tableColumns(n *node) (a, b, c int) {
