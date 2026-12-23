@@ -112,7 +112,7 @@ func TestRex(t *testing.T) {
 	wait(t, "server", func() bool { return rex(nil, "ls", "--autostart=false") == nil })
 
 	for range 2 {
-		if out, err := exec.Command("../../install.sh").CombinedOutput(); err != nil {
+		if out, err := exec.Command("../../install.sh", "--build").CombinedOutput(); err != nil {
 			t.Fatalf("%v %s", err, out)
 		}
 	}

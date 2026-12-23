@@ -6,16 +6,14 @@ Use it in a standalone terminal or send feedback directly to a coding agent in [
 
 ## Quick start
 
-Build from source on macOS or Linux with Git and Go 1.27.4 or later.
-
 ```sh
-git clone https://github.com/fouadmen/redline.git
-cd redline
-go build -o redline .
-./redline README.md
+curl -fsSL https://raw.githubusercontent.com/fouadmen/redline/master/install.sh | sh
+redline README.md
 ```
 
-Press `?` for help and `q` to quit. To run `redline` from anywhere, put the binary in a directory on your `PATH`.
+This installs one program, about 5 MB, in `~/.local/bin`. It runs on macOS 13 or later and on Linux, on Intel and ARM chips. If you use Rex, it also [adds the Rex actions](#rex-integration). Run it again to update.
+
+Press `?` for help and `q` to quit.
 
 ```sh
 redline                   # Browse Markdown in the current folder
@@ -27,6 +25,23 @@ redline < notes.md        # Read from standard input
 ```
 
 Piped text and reading progress stay in memory. You can search, copy text, switch to source view, and follow heading or web links. Open a file by name to leave a review, edit it, or follow file links.
+
+### Other ways to install
+
+With Homebrew:
+
+```sh
+brew tap fouadmen/redline https://github.com/fouadmen/redline
+brew install fouadmen/redline/redline
+```
+
+From source, with Go 1.27.4 or later:
+
+```sh
+git clone https://github.com/fouadmen/redline.git
+cd redline
+./install.sh --build
+```
 
 ## Review a document
 
@@ -63,7 +78,7 @@ Reading view shows PNG, JPEG and the first frame of GIF files. SVG needs `rsvg-c
 
 ## Rex integration
 
-If you use Rex, run `./install.sh` from the repository with the `rex` command on your `PATH`. The script builds `~/.local/bin/redline`, installs `redline.lua` in your Rex config directory, and reloads Rex. It backs up `init.lua` as `init.lua.before-redline` before adding the bindings.
+The [install script](#quick-start) sets up Rex when the `rex` command is on your `PATH`. It puts `redline.lua` in your Rex config directory, adds the bindings to `init.lua`, and reloads Rex. The first time, it saves your old file as `init.lua.before-redline`. The actions run `~/.local/bin/redline`, so use the script even if you have the Homebrew version.
 
 - Press `Ctrl+J` then `m` to choose a file, or `Ctrl+J` then `Shift+M` for the most recently changed file.
 - Search the command palette for **Markdown** to open a tab or split, browse a folder, or review changed files.
@@ -99,3 +114,5 @@ To lint the staged project before each commit, install `golangci-lint` v2 and en
 ```sh
 git config --local core.hooksPath .githooks
 ```
+
+`./release.sh v1.2.3` tests the last commit and builds the downloads for macOS and Linux in `dist/`. Add `--publish` to release them on GitHub and update the Homebrew formula.

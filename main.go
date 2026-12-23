@@ -26,6 +26,7 @@ const usage = `Review Markdown in the terminal.
                                  a folder opens with its files on the left
   pbpaste | redline             read Markdown from standard input
   redline --changed [DIR]        only files that changed since your last review
+  redline --version              print the version
 
 For agents and scripts:
   redline skill                  manage the project skill or show the agent guide
@@ -44,6 +45,8 @@ For agents and scripts:
 
 Start a comment with !! blocker, ! issue, ? question, ~ nit, or + praise.
 `
+
+var version = "dev" // release.sh fills this in
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {
@@ -70,6 +73,9 @@ func run(args []string) error {
 	switch cmd {
 	case "-h", "--help", "help":
 		fmt.Print(usage)
+		return nil
+	case "--version":
+		fmt.Println("redline", version)
 		return nil
 	case "skill":
 		return skill(args[1:])

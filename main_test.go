@@ -104,3 +104,19 @@ func TestProjectSkill(t *testing.T) {
 	call("remove")
 	check(path, "mine")
 }
+
+func TestVersion(t *testing.T) {
+	f, err := os.CreateTemp(t.TempDir(), "version")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	defer func() { os.Stdout = stdout }()
+	os.Stdout = f
+	if err := errors.Join(run([]string{"--version"}), f.Close()); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(f.Name()); err != nil || string(got) != "redline dev\n" {
+		t.Fatalf("printed %q, error %v", got, err)
+	}
+}

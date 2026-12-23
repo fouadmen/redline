@@ -1,0 +1,2 @@
+#!/bin/sh
+[ "$1" = -s ] && echo "$FAKE_SYSTEM" || echo "$FAKE_CHIP"

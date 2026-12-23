@@ -1,0 +1,3 @@
+#!/bin/sh
+# FAKE_REX lists the config commands that work, such as "check reload".
+case " $FAKE_REX " in *" $2 "*) ;; *) exit 1 ;; esac

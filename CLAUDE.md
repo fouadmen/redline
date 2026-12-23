@@ -19,9 +19,10 @@ Read and review Markdown in Rex, then send the review to the coding agent beside
    - `go vet ./... && go test ./...`. `TestRex` starts a private Rex server, and skips when `rex` isn't installed.
    - `go test ./internal/tui -run xxx -bench 'Key$|ScrollFrame|FolderMove'`. Keys must stay under 5 ms.
    - For anything visible, look at it. Render `view(m)` in a throwaway test, on a real document at the real pane size. Delete the throwaway test afterwards.
-5. **Install.** `./install.sh` builds into `~/.local/bin` and reloads the Rex actions. A reviewer that is already running keeps the old program until it restarts.
+5. **Install.** `./install.sh --build` builds this checkout into `~/.local/bin` and reloads the Rex actions. A reviewer that is already running keeps the old program until it restarts.
 6. **Keep the README true** whenever behavior changes.
 7. **Commit and push automatically** after each verified change.
+8. **Release** only when asked. `./release.sh v1.2.3` builds and checks the downloads. `--publish` makes them public.
 
 ## Tests
 

@@ -1,0 +1,2 @@
+#!/bin/sh
+[ -n "$FAKE_ROSETTA" ] && echo 1
