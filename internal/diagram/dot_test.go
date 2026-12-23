@@ -12,7 +12,6 @@ func TestDotDocs(t *testing.T) {
 const pipeline = `digraph pipeline {
   rankdir=LR
   node [shape=box]
-  // stages
   fetch -> build -> {test lint} -> ship [color="#ff0000"]
   subgraph cluster_ci { label="CI"; build; test; lint }
 }`
