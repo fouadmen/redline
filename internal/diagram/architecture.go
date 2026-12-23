@@ -476,8 +476,8 @@ func (e archEnd) box() rect {
 }
 
 func (a *architecture) draw() *Canvas {
-	w, h := a.root.w+4, a.root.h+2
-	a.place(a.root, rect{2, 1, w - 3, h - 2})
+	w, h := a.root.w+2, a.root.h+2
+	a.place(a.root, rect{1, 1, w - 2, h - 2})
 	var walls, groups []rect
 	a.each(a.root, func(p *part) {
 		if p.group {
@@ -588,7 +588,7 @@ func drawArchitecture(lines []string, maxW int) (*Canvas, error) {
 	for _, wrap := range []int{20, 14, 9} {
 		a.wrapServices(wrap)
 		a.measure(a.root, wrap)
-		if a.root.w+4 <= maxW {
+		if a.root.w+2 <= maxW {
 			break
 		}
 	}
