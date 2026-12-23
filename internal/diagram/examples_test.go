@@ -62,38 +62,43 @@ type drawer func(src string, maxW int) (*Canvas, error)
 func sweep(t *testing.T, file string, draw drawer, texts func(src string) []string) {
 	t.Helper()
 	for _, e := range examples(t, file) {
-		var widths []int
-		for w := 40; w <= 200; w++ {
-			c, err := draw(e.src, w)
-			if e.refusal != "" {
-				if err == nil || !strings.Contains(err.Error(), e.refusal) {
-					t.Errorf("%s %s: got error %v, want one about %q", file, e.name, err, e.refusal)
-				}
-				break
+		t.Run(e.name, func(t *testing.T) { t.Parallel(); sweepExample(t, file, e, draw, texts) })
+	}
+}
+
+func sweepExample(t *testing.T, file string, e example, draw drawer, texts func(src string) []string) {
+	t.Helper()
+	var widths []int
+	for w := 40; w <= 200; w++ {
+		c, err := draw(e.src, w)
+		if e.refusal != "" {
+			if err == nil || !strings.Contains(err.Error(), e.refusal) {
+				t.Errorf("%s %s: got error %v, want one about %q", file, e.name, err, e.refusal)
 			}
-			if err != nil {
-				t.Errorf("%s %s: %v", file, e.name, err)
-				break
-			}
-			wants := e.wants
-			if texts != nil {
-				wants = append(slices.Clip(wants), texts(e.src)...)
-			}
-			if m := lost(c, wants...); m != "" || len(c.Cells) != c.W*c.H {
-				t.Errorf("%s %s at %d: lost %q\n%s", file, e.name, w, m, c)
-				break
-			}
-			widths = append(widths, c.W)
+			break
 		}
-		if len(widths) == 0 || e.anyWidth {
-			continue
+		if err != nil {
+			t.Errorf("%s %s: %v", file, e.name, err)
+			break
 		}
-		narrowest := slices.Min(widths)
-		for i, got := range widths {
-			if w := 40 + i; got > w && w >= narrowest+readabilityMargin {
-				t.Errorf("%s %s: %d wide in %d columns, though it can be %d", file, e.name, got, w, narrowest)
-				break
-			}
+		wants := e.wants
+		if texts != nil {
+			wants = append(slices.Clip(wants), texts(e.src)...)
+		}
+		if m := lost(c, wants...); m != "" || len(c.Cells) != c.W*c.H {
+			t.Errorf("%s %s at %d: lost %q\n%s", file, e.name, w, m, c)
+			break
+		}
+		widths = append(widths, c.W)
+	}
+	if len(widths) == 0 || e.anyWidth {
+		return
+	}
+	narrowest := slices.Min(widths)
+	for i, got := range widths {
+		if w := 40 + i; got > w && w >= narrowest+readabilityMargin {
+			t.Errorf("%s %s: %d wide in %d columns, though it can be %d", file, e.name, got, w, narrowest)
+			break
 		}
 	}
 }
