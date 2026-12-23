@@ -1,20 +1,25 @@
 package diagram
 
 import (
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 )
 
 type actor struct {
-	id, label string
-	person    bool
-	lines     []string
-	x         int
-	w         int
-	hue       int8
-	active    int
+	id, label, kind                   string
+	person, created, destroyed, alive bool
+	box                               *actorBox
+	lines                             []string
+	x                                 int
+	w                                 int
+	hue                               int8
+	active                            int
+}
+
+type actorBox struct {
+	title string
+	color uint32
 }
 
 type stepKind uint8
@@ -22,32 +27,30 @@ type stepKind uint8
 const (
 	message stepKind = iota
 	noteStep
-	open
+	frameOpen
 	split
 	shut
 )
 
 type step struct {
-	kind       stepKind
-	from, to   *actor
-	text       string
-	lines      []string
-	dashed     bool
-	head       string
-	both       bool
-	up, down   bool
-	frame      string
-	first, end int
-	depth      int
+	arrow
+	kind                 stepKind
+	from, to             *actor
+	text                 string
+	lines                []string
+	up, down             bool
+	fromCentre, toCentre bool
+	frame                string
+	first, end           int
+	depth                int
+	creates, destroys    *actor
+	left, right          int
 }
 
-var (
-	reActor   = regexp.MustCompile(`^(?:create\s+)?(participant|actor)\s+(.+?)(?:\s+as\s+(.+))?$`)
-	reMessage = regexp.MustCompile(`^(.+?)\s*(<<-->>|<<->>|-->>|->>|--x|-x|--\)|-\)|-->|->)\s*([+-]?)\s*([^:]+?)\s*(?::\s*(.*))?$`)
-	reSeqNote = regexp.MustCompile(`(?i)^note\s+(left of|right of|over)\s+([^:]+?)\s*:\s*(.*)$`)
-)
+var reSeqNote = regexp.MustCompile(`(?i)^note\s+(left of|right of|over)\s+([^:]+?)\s*:\s*(.*)$`)
 
 type sequence struct {
+	title  string
 	actors []*actor
 	byID   map[string]*actor
 	steps  []step
@@ -65,112 +68,10 @@ func (s *sequence) actor(id string) *actor {
 }
 
 func drawSequence(lines []string, maxW int) (*Canvas, error) {
-	s := &sequence{byID: map[string]*actor{}}
-	depth, number, counting := 0, 0, false
-	var frames []int
-	for _, l := range lines {
-		l = strings.TrimSuffix(l, ";")
-		word, rest, _ := strings.Cut(l, " ")
-		switch strings.ToLower(word) {
-		case "participant", "actor", "create":
-			if m := reActor.FindStringSubmatch(l); m != nil {
-				id, _, _ := strings.Cut(m[2], "@{")
-				a := s.actor(id)
-				a.person = m[1] == "actor"
-				if m[3] != "" {
-					a.label = label(m[3])
-				}
-			}
-			continue
-		case "autonumber":
-			counting = true
-			continue
-		case "activate":
-			s.steps = append(s.steps, step{kind: message, to: s.actor(rest), up: true})
-			continue
-		case "deactivate":
-			s.steps = append(s.steps, step{kind: message, from: s.actor(rest), down: true})
-			continue
-		case "loop", "alt", "opt", "par", "critical", "break", "rect":
-			frames = append(frames, len(s.steps))
-			name := strings.ToLower(word)
-			if name == "rect" {
-				name, rest = "", ""
-			}
-			s.steps = append(s.steps, step{kind: open, frame: name, text: label(rest), depth: depth, first: 1 << 30, end: -1})
-			depth++
-			continue
-		case "else", "and", "option":
-			s.steps = append(s.steps, step{kind: split, text: label(rest), depth: depth - 1})
-			continue
-		case "end":
-			if depth > 0 {
-				depth--
-				s.steps = append(s.steps, step{kind: shut, depth: depth, first: frames[len(frames)-1]})
-				frames = frames[:len(frames)-1]
-			}
-			continue
-		case "box", "title", "title:", "acctitle:", "accdescr:", "links", "link", "destroy", "properties":
-			continue
-		}
-		if m := reSeqNote.FindStringSubmatch(l); m != nil {
-			st := step{kind: noteStep, text: label(m[3]), depth: depth}
-			for i, id := range strings.Split(m[2], ",") {
-				if a := s.actor(id); i == 0 {
-					st.from, st.to = a, a
-				} else {
-					st.to = a
-				}
-			}
-			st.frame = strings.ToLower(m[1])
-			s.steps = append(s.steps, st)
-			continue
-		}
-		m := reMessage.FindStringSubmatch(l)
-		if m == nil {
-			return nil, fmt.Errorf("can't read %q", l)
-		}
-		st := step{kind: message, from: s.actor(m[1]), to: s.actor(m[4]), text: label(m[5]), depth: depth, up: m[3] == "+", down: m[3] == "-"}
-		st.dashed = strings.Contains(m[2], "--")
-		st.both = strings.HasPrefix(m[2], "<<")
-		switch {
-		case strings.HasSuffix(m[2], ">>"):
-			st.head = "arrow"
-		case strings.HasSuffix(m[2], "x"):
-			st.head = "cross"
-		case strings.HasSuffix(m[2], ")"):
-			st.head = "open"
-		}
-		if counting {
-			number++
-			st.text = fmt.Sprintf("%d. %s", number, st.text)
-		}
-		s.steps = append(s.steps, st)
+	s, err := parseSequence(lines)
+	if err != nil {
+		return nil, err
 	}
-	if len(s.actors) == 0 {
-		return nil, fmt.Errorf("this diagram is empty")
-	}
-	index := func(a *actor) int { return slices.Index(s.actors, a) }
-	for i := range s.steps {
-		if s.steps[i].kind != shut {
-			continue
-		}
-		o := &s.steps[s.steps[i].first]
-		for _, st := range s.steps[s.steps[i].first+1 : i] {
-			for _, a := range []*actor{st.from, st.to} {
-				if a != nil {
-					o.first, o.end = min(o.first, index(a)), max(o.end, index(a))
-				}
-			}
-			if st.kind == message && st.from != nil && st.from == st.to {
-				o.end = max(o.end, min(index(st.from)+1, len(s.actors)-1))
-			}
-		}
-		if o.end < 0 {
-			o.first, o.end = 0, 0
-		}
-	}
-
 	var best *Canvas
 	for _, wrap := range []int{44, 34, 26, 20, 15, 11} {
 		c := s.lay(wrap)
@@ -181,41 +82,162 @@ func drawSequence(lines []string, maxW int) (*Canvas, error) {
 			break
 		}
 	}
-	return best, nil
+	return titled(best, s.title, maxW), nil
 }
 
 func (s *sequence) lay(wrap int) *Canvas {
 	tall := s.measureActors(wrap)
 	depth := s.frameDepth()
 	w := s.positionActors(wrap, depth)
-	h := 2 * (tall + 3)
+	w = s.placeFrames(depth, w)
+	boxes := s.boxSpans()
+	pad := 0
+	if len(boxes) > 0 {
+		pad = 1
+	}
+	h := 2 * (tall + 3 + pad)
 	for i := range s.steps {
 		gap, rows := s.stepRows(i)
 		h += gap + rows
 	}
 	c := newCanvas(w, h)
-	s.drawActors(c, 0, tall)
-	for _, a := range s.actors {
-		c.put(a.x, tall+1, "┬", Border, a.hue)
+	for _, b := range boxes {
+		s.drawBox(c, b)
 	}
-
-	frames := s.drawSteps(c, tall+2)
-	footer := h - tall - 2
-	s.drawActors(c, footer, tall)
+	footer := h - tall - 2 - pad
+	for _, a := range s.actors {
+		a.alive, a.active = !a.created, 0
+		if a.alive {
+			s.drawActor(c, a, pad, tall)
+			c.put(a.x, pad+tall+1, "┬", Border, a.hue)
+		}
+	}
+	frames := s.drawSteps(c, pad+tall+2)
 	for _, a := range s.actors {
 		a.active = 0
-		c.put(a.x, footer, "┴", Border, a.hue)
+		if !a.destroyed {
+			s.drawActor(c, a, footer, tall)
+			c.put(a.x, footer, "┴", Border, a.hue)
+		}
 	}
 	for _, f := range frames {
-		s.drawFrame(c, f, depth)
+		s.drawFrame(c, f)
 	}
 	return c
+}
+
+type boxSpan struct {
+	box              *actorBox
+	first, last, pad int
+}
+
+func (s *sequence) boxSpans() []boxSpan {
+	var out []boxSpan
+	for i, a := range s.actors {
+		if a.box == nil {
+			continue
+		}
+		if k := slices.IndexFunc(out, func(b boxSpan) bool { return b.box == a.box }); k >= 0 {
+			out[k].last = i
+		} else {
+			out = append(out, boxSpan{a.box, i, i, 2})
+		}
+	}
+	for i, b := range out {
+		inner := s.actors[b.first].w/2 + s.actors[b.last].w/2
+		for k := b.first; k < b.last; k++ {
+			inner += s.actors[k].w/2 + s.actors[k+1].w/2 + 3
+		}
+		out[i].pad = max(b.pad, (width(b.box.title)+6-inner+1)/2)
+	}
+	return out
+}
+
+func (s *sequence) drawBox(c *Canvas, b boxSpan) {
+	a, z := s.actors[b.first], s.actors[b.last]
+	x0, x1 := max(a.x-a.w/2-b.pad, 0), min(z.x+z.w/2+b.pad, c.W-1)
+	c.box(x0, 0, x1, c.H-1, "╭╮╰╯─│", Frame, 0)
+	if b.box.color != 0 {
+		c.colorBorder(x0, 0, x1, c.H-1, b.box.color)
+	}
+	if b.box.title != "" {
+		c.text(x0+2, 0, " "+cut(b.box.title, x1-x0-4)+" ", FrameTitle, 0)
+	}
+}
+
+func frameTitleWidth(st step) int {
+	return max(min(width(st.frame)+width(st.text)+8, 30), 18)
+}
+
+func (s *sequence) placeFrames(deepest, w int) int {
+	type open struct{ at, need, inner int }
+	var stack []open
+	for i := range s.steps {
+		if s.steps[i].kind == shut {
+			top := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			st := &s.steps[top.at]
+			in := (deepest - 1 - st.depth) * 2
+			a, b := s.actors[st.first], s.actors[st.end]
+			st.left = max(a.x-a.w/2-in, 0)
+			st.right = min(b.x+b.w/2+in, w-1)
+			if st.end == len(s.actors)-1 {
+				st.right = max(st.right, w-1-st.depth*2)
+			}
+			st.right = max(st.right, st.left+top.need, top.inner+2)
+			w = max(w, st.right+1)
+			if len(stack) > 0 {
+				stack[len(stack)-1].inner = max(stack[len(stack)-1].inner, st.right)
+			}
+		}
+		switch st := s.steps[i]; {
+		case st.kind == frameOpen:
+			stack = append(stack, open{at: i, need: frameTitleWidth(st)})
+		case st.kind == split && len(stack) > 0:
+			stack[len(stack)-1].need = max(stack[len(stack)-1].need, frameTitleWidth(st))
+		}
+	}
+	for i := range s.steps {
+		st := &s.steps[i]
+		if st.kind != frameOpen {
+			continue
+		}
+		room := max(st.right-st.left-4, 8)
+		prefix := ""
+		if st.frame != "" {
+			prefix = st.frame + "  "
+		}
+		textRoom := max(room-width(prefix), 8)
+		st.lines = wrapName(st.text, textRoom, textRoom)
+		st.lines[0] = strings.TrimSpace(prefix + st.lines[0])
+		nested := 0
+		for k := i + 1; k < len(s.steps) && nested >= 0; k++ {
+			switch s.steps[k].kind {
+			case frameOpen:
+				nested++
+			case shut:
+				nested--
+			case split:
+				if nested == 0 {
+					text := s.steps[k].text
+					if text == "" {
+						text = "else"
+					}
+					s.steps[k].lines = wrapName(text, room, room)
+				}
+			}
+		}
+	}
+	return w
 }
 
 func (s *sequence) measureActors(wrap int) int {
 	tall := 1
 	for _, a := range s.actors {
 		a.lines = wrapText(a.label, max(min(wrap, 22), 9))
+		if a.kind != "" && a.kind != "participant" && a.kind != "actor" {
+			a.lines = append(a.lines, "«"+a.kind+"»")
+		}
 		a.w = maxWidth(a.lines) + 4
 		a.w += 1 - a.w%2
 		a.active = 0
@@ -229,7 +251,7 @@ func (s *sequence) frameDepth() int {
 	for _, st := range s.steps {
 		deepest = max(deepest, st.depth+1)
 	}
-	if !slices.ContainsFunc(s.steps, func(st step) bool { return st.kind == open }) {
+	if !slices.ContainsFunc(s.steps, func(st step) bool { return st.kind == frameOpen }) {
 		deepest = 0
 	}
 	return deepest
@@ -243,6 +265,19 @@ func (s *sequence) positionActors(wrap, deepest int) int {
 		dist[i] = s.actors[i].w/2 + s.actors[i+1].w/2 + 3
 	}
 	left, right := s.actors[0].w/2+deepest*2, s.actors[n-1].w/2+deepest*2
+	boxes := s.boxSpans()
+	for _, b := range boxes {
+		if b.first == 0 {
+			left += b.pad
+		} else {
+			dist[b.first-1] += b.pad
+		}
+		if b.last == n-1 {
+			right += b.pad
+		} else {
+			dist[b.last] += b.pad
+		}
+	}
 	ensureSpace := func(first, last, needed int) {
 		gaps := dist[first:last]
 		for _, gap := range gaps {
@@ -259,7 +294,11 @@ func (s *sequence) positionActors(wrap, deepest int) int {
 			a, b := index(st.from), index(st.to)
 			a, b = min(a, b), max(a, b)
 			st.lines = wrapText(st.text, wrap+(b-a-1)*8)
-			ensureSpace(a, b, maxWidth(st.lines)+4)
+			room := maxWidth(st.lines) + 4
+			if st.creates != nil {
+				room += st.creates.w / 2
+			}
+			ensureSpace(a, b, room)
 		case st.kind == message && st.from != nil && st.from == st.to:
 			st.lines = wrapText(st.text, wrap)
 			if a := index(st.from); a+1 < n {
@@ -318,17 +357,21 @@ func (st step) height() int {
 		if st.from == nil || st.to == nil {
 			return 0
 		}
+		rows := len(st.lines) + 1
 		if st.from == st.to {
-			return len(st.lines) + 2
+			rows++
 		}
-		if st.text == "" {
-			return 2
+		if st.creates != nil {
+			rows = len(st.lines) + len(st.creates.lines) + 1
 		}
-		return len(st.lines) + 1
+		if st.destroys != nil {
+			rows++
+		}
+		return rows
 	case noteStep:
 		return len(st.lines) + 2
-	case open, split:
-		return 2
+	case frameOpen, split:
+		return len(st.lines) + 1
 	}
 	return 1
 }
@@ -343,27 +386,31 @@ func (s *sequence) stepRows(i int) (gap, rows int) {
 	return gap, rows
 }
 
-func (s *sequence) drawActors(c *Canvas, y, tall int) {
-	for _, a := range s.actors {
-		x0 := a.x - a.w/2
-		c.tint(x0, y, x0+a.w-1, y+tall+1, a.hue, 0)
-		glyphs := "┌┐└┘─│"
-		if a.person {
-			glyphs = "╭╮╰╯─│"
+func (s *sequence) drawActor(c *Canvas, a *actor, y, tall int) {
+	x0 := a.x - a.w/2
+	c.tint(x0, y, x0+a.w-1, y+tall+1, a.hue, 0)
+	glyphs := "┌┐└┘─│"
+	if a.person {
+		glyphs = "╭╮╰╯─│"
+	}
+	c.box(x0, y, x0+a.w-1, y+tall+1, glyphs, Border, a.hue)
+	for k, l := range a.lines {
+		role := Strong
+		if strings.HasPrefix(l, "«") {
+			role = Muted
 		}
-		c.box(x0, y, x0+a.w-1, y+tall+1, glyphs, Border, a.hue)
-		for k, l := range a.lines {
-			c.text(x0+(a.w-width(l))/2, y+1+k+(tall-len(a.lines))/2, l, Strong, a.hue)
-		}
+		c.text(x0+(a.w-width(l))/2, y+1+k+(tall-len(a.lines))/2, l, role, a.hue)
 	}
 }
 
 func (s *sequence) drawLifelines(c *Canvas, y0, y1 int) {
 	for y := y0; y < y1; y++ {
 		for _, a := range s.actors {
-			if a.active > 0 {
+			switch {
+			case !a.alive:
+			case a.active > 0:
 				c.put(a.x, y, "┃", Border, a.hue)
-			} else {
+			default:
 				c.put(a.x, y, "┆", Line, a.hue)
 			}
 		}
@@ -374,7 +421,7 @@ type sequenceFrame struct {
 	st   step
 	y    int
 	cuts []int
-	text []string
+	text [][]string
 }
 
 func (s *sequence) drawSteps(c *Canvas, y int) []sequenceFrame {
@@ -388,14 +435,29 @@ func (s *sequence) drawSteps(c *Canvas, y int) []sequenceFrame {
 		switch st.kind {
 		case message:
 			st.drawMessage(c, y, rows)
+			if a := st.creates; a != nil {
+				at := y + len(st.lines) - 1
+				s.drawActor(c, a, at, len(a.lines))
+				side := a.x - a.w/2
+				if st.from.x > a.x {
+					side = a.x + a.w/2
+				}
+				c.put(side, at+1, map[bool]string{true: "┤", false: "├"}[st.from.x < a.x], Border, a.hue)
+				a.alive = true
+				c.put(a.x, at+len(a.lines)+1, "┬", Border, a.hue)
+			}
+			if a := st.destroys; a != nil {
+				a.alive = false
+				c.put(a.x, y+rows-1, "✕", Arrow, a.hue)
+			}
 		case noteStep:
 			st.drawNote(c, y, rows)
-		case open:
+		case frameOpen:
 			stack = append(stack, sequenceFrame{st: st, y: y})
 		case split:
 			if k := len(stack) - 1; k >= 0 {
 				stack[k].cuts = append(stack[k].cuts, y)
-				stack[k].text = append(stack[k].text, st.text)
+				stack[k].text = append(stack[k].text, st.lines)
 			}
 		case shut:
 			if k := len(stack) - 1; k >= 0 {
@@ -421,6 +483,26 @@ func (st step) updateActivation() {
 	}
 }
 
+func (st step) tipGlyph(pointsRight bool) string {
+	i := 0
+	if pointsRight {
+		i = 1
+	}
+	switch st.head {
+	case "arrow":
+		return [2]string{"◀", "▶"}[i]
+	case "cross":
+		return "✕"
+	case "open":
+		return [2]string{"◁", "▷"}[i]
+	case "upper":
+		return [2]string{"↼", "⇀"}[i]
+	case "lower":
+		return [2]string{"↽", "⇁"}[i]
+	}
+	return ""
+}
+
 func (st step) drawMessage(c *Canvas, y, rows int) {
 	if rows == 0 {
 		st.updateActivation()
@@ -436,7 +518,11 @@ func (st step) drawMessage(c *Canvas, y, rows int) {
 		return
 	}
 	a, b := st.from.x, st.to.x
-	at := y + rows - 1
+	d := sign(b - a)
+	if st.creates != nil {
+		b -= d * (st.to.w / 2)
+	}
+	at := y + len(st.lines)
 	lo, hi := min(a, b), max(a, b)
 	for k, l := range st.lines {
 		if width(l)+2 < hi-lo-1 {
@@ -447,27 +533,33 @@ func (st step) drawMessage(c *Canvas, y, rows int) {
 	for x := lo + 1; x < hi; x++ {
 		c.put(x, at, dash, Line, st.from.hue)
 	}
-	out, tip, back := "├", "▶", "◀"
+	out := "├"
 	if a > b {
-		out, tip, back = "┤", "◀", "▶"
+		out = "┤"
 	}
 	c.put(a, at, out, Line, st.from.hue)
-	c.put(b, at, "┆", Line, st.to.hue)
-	d := sign(b - a)
-	switch st.head {
-	case "arrow":
-		c.put(b-d, at, tip, Arrow, st.from.hue)
-	case "cross":
-		c.put(b-d, at, "✕", Arrow, st.from.hue)
-	case "open":
-		c.put(b-d, at, map[int]string{1: "▷", -1: "◁"}[d], Arrow, st.from.hue)
+	if st.creates == nil {
+		c.put(b, at, "┆", Line, st.to.hue)
+	}
+	tipAt, pointsRight := b-d, d > 0
+	if st.atSource {
+		tipAt, pointsRight = a+d, d < 0
+	}
+	if tip := st.tipGlyph(pointsRight); tip != "" {
+		c.put(tipAt, at, tip, Arrow, st.from.hue)
 	}
 	if st.both {
-		c.put(a+d, at, back, Arrow, st.from.hue)
+		c.put(a+d, at, st.tipGlyph(d < 0), Arrow, st.from.hue)
 	}
 	st.updateActivation()
-	if st.to.active > 0 {
+	if st.to.active > 0 && st.creates == nil {
 		c.put(b, at, "┃", Border, st.to.hue)
+	}
+	if st.fromCentre {
+		c.put(a, at, "○", Arrow, st.from.hue)
+	}
+	if st.toCentre {
+		c.put(b, at, "○", Arrow, st.to.hue)
 	}
 }
 
@@ -481,9 +573,16 @@ func (st step) drawSelfMessage(c *Canvas, y int, dash string) {
 	c.put(x+1, top, dash, Line, st.from.hue)
 	c.put(x+2, top, dash, Line, st.from.hue)
 	c.put(x+3, top, "╮", Line, st.from.hue)
-	c.put(x+1, top+1, "◀", Arrow, st.from.hue)
+	tip := st.tipGlyph(false)
+	if tip == "" {
+		tip = dash
+	}
+	c.put(x+1, top+1, tip, Arrow, st.from.hue)
 	c.put(x+2, top+1, dash, Line, st.from.hue)
 	c.put(x+3, top+1, "╯", Line, st.from.hue)
+	if st.fromCentre || st.toCentre {
+		c.put(x, top, "○", Arrow, st.from.hue)
+	}
 }
 
 func (st step) drawNote(c *Canvas, y, rows int) {
@@ -513,13 +612,8 @@ func (st step) drawNote(c *Canvas, y, rows int) {
 	}
 }
 
-func (s *sequence) drawFrame(c *Canvas, f sequenceFrame, deepest int) {
-	in := (deepest - 1 - f.st.depth) * 2
-	a, b := s.actors[f.st.first], s.actors[f.st.end]
-	x0, x1 := max(a.x-a.w/2-in, 0), min(b.x+b.w/2+in, c.W-1)
-	if f.st.end == len(s.actors)-1 {
-		x1 = max(x1, min(c.W-1-f.st.depth*2, c.W-1))
-	}
+func (s *sequence) drawFrame(c *Canvas, f sequenceFrame) {
+	x0, x1 := f.st.left, f.st.right
 	y1 := f.cuts[len(f.cuts)-1]
 	side := func(y int, l, r string) {
 		c.put(x0, y, l, Frame, 0)
@@ -533,21 +627,21 @@ func (s *sequence) drawFrame(c *Canvas, f sequenceFrame, deepest int) {
 		}
 		side(y, l, r)
 	}
+	title := func(y int, lines []string) {
+		for k, line := range lines {
+			if line != "" {
+				c.text(x0+2, y+k, " "+line+" ", FrameTitle, 0)
+			}
+		}
+	}
 	for yy := f.y + 1; yy < y1; yy++ {
 		side(yy, "│", "│")
 	}
 	bar(f.y, "─", "╭", "╮")
 	bar(y1, "─", "╰", "╯")
-	title := strings.TrimSpace(f.st.frame + "  " + f.st.text)
-	if title != "" {
-		c.text(x0+2, f.y, " "+cut(title, max(x1-x0-5, 1))+" ", FrameTitle, 0)
-	}
+	title(f.y, f.st.lines)
 	for k, yy := range f.cuts[:len(f.cuts)-1] {
 		bar(yy, "╌", "├", "┤")
-		text := f.text[k]
-		if text == "" {
-			text = "else"
-		}
-		c.text(x0+2, yy, " "+cut(text, max(x1-x0-5, 1))+" ", FrameTitle, 0)
+		title(yy, f.text[k])
 	}
 }
