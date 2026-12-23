@@ -526,6 +526,8 @@ func (m *model) paintFooter() {
 			hs = append(hs, hint{"enter", "open drawing"})
 		case it.table != nil && len(m.linksOf(it)) == 0:
 			hs = append(hs, hint{"enter", "open table"})
+		case isOnlyPicture(m.linksOf(it)):
+			hs = append(hs, hint{"enter", "open picture"})
 		case len(m.linksOf(it)) > 0:
 			hs = append(hs, hint{"enter", "open link"}, hint{"p", "peek"})
 		default:

@@ -243,6 +243,8 @@ func (m *model) linksOf(it *item) []mdparse.Link {
 	return nil
 }
 
+func isOnlyPicture(links []mdparse.Link) bool { return len(links) == 1 && links[0].Image }
+
 func (m *model) openLinks(links []mdparse.Link) cmd {
 	switch len(links) {
 	case 0:

@@ -84,13 +84,14 @@ In the file tree, move with `j` and `k`, expand or collapse folders with `l` and
 - **Callouts** from GitHub, Obsidian, Docusaurus, VitePress, Quarto and MkDocs. The ones that fold do fold.
 - **HTML**: `<details>`, tables, lists, headings, centered blocks, `<kbd>`, `<sub>`, `<mark>` and more read as part of the page. Comments stay hidden. Press `v` to see them.
 - **MDX**, in `.mdx` files: callouts, tabs, steps, cards and accordions from the common documentation kits, values such as `{frontmatter.title}`, and imports folded to one line. Redline never runs the code.
+- **TeX math**, as `$x^2$`, `$$` blocks and `math` listings: fractions, roots, sums, matrices, aligned equations and chemistry. A formula Redline can't draw faithfully shows as its source.
 - **Listings** with titles, line numbers, marked lines and `[!code ++]` changes. CSV and TSV listings show as tables.
 
 Files of any size open at once. Redline draws only the lines on screen and keeps the rest as text.
 
 Press `Enter` on a table to open it on the whole screen. Move between cells with `h j k l`, sort by a column with `s`, and copy a cell with `y`.
 
-Redline renders tables, ASCII drawings, and Mermaid flowcharts, sequence diagrams, state diagrams, class diagrams, entity diagrams, pie charts, and mind maps. Other Mermaid diagrams appear as source. Open a drawing with `Enter`, pan with `h j k l`, and rotate with `r`.
+Redline renders ASCII drawings and Mermaid diagrams: flowcharts, sequence, state, class and entity diagrams, mind maps, Gantt charts, timelines, journeys, and pie, bar, line, quadrant, radar, Sankey, treemap and packet charts. Other Mermaid diagrams appear as source. Open a drawing with `Enter`, pan with `h j k l`, and rotate with `r`.
 
 ## Images
 
