@@ -13,7 +13,7 @@ curl -fsSL https://raw.githubusercontent.com/fouadmen/redline/master/install.sh 
 redline README.md
 ```
 
-This installs one program, about 5 MB, in `~/.local/bin`. It runs on macOS 13 or later and on Linux, on Intel and ARM chips. If you use Rex, it also [adds the Rex actions](#rex-integration). Run it again to update.
+This installs one program, about 7 MB, in `~/.local/bin`. It runs on macOS 13 or later and on Linux, on Intel and ARM chips. If you use Rex, it also [adds the Rex actions](#rex-integration). Run it again to update.
 
 Press `?` for help and `q` to quit.
 

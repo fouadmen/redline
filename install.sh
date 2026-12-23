@@ -72,7 +72,7 @@ main() {
     "") download ;;
     --build)
       cd "$(dirname "$0")"
-      go build -o "$tmp/redline" .
+      go build -trimpath -ldflags "-s -w" -o "$tmp/redline" .
       cp rex/redline.lua "$tmp/redline.lua"
       ;;
     *) say "usage: install.sh [--build]"; exit 1 ;;
