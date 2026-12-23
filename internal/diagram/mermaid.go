@@ -53,6 +53,8 @@ func Mermaid(src string, maxW int) (c *Canvas, err error) {
 		return drawRadar(src, maxW)
 	case "sankey", "sankey-beta":
 		return drawSankey(src, maxW)
+	case "treemap", "treemap-beta":
+		return drawTreemap(src, maxW)
 	default:
 		return nil, fmt.Errorf("%s diagrams are not drawn yet", kind)
 	}

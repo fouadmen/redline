@@ -1,0 +1,3 @@
+go test fuzz v1
+string("treemap-beta\n\"a\"\n \"b\"\n  \"c\"\n   \"d\": 1\n   \"e\": 900000")
+int(100)
