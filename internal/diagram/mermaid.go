@@ -55,6 +55,8 @@ func Mermaid(src string, maxW int) (c *Canvas, err error) {
 		return drawSankey(src, maxW)
 	case "treemap", "treemap-beta":
 		return drawTreemap(src, maxW)
+	case "packet", "packet-beta":
+		return drawPacket(src, maxW)
 	default:
 		return nil, fmt.Errorf("%s diagrams are not drawn yet", kind)
 	}
