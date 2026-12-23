@@ -17,6 +17,7 @@ func TestERFeatures(t *testing.T) {
 		{name: "a subgraph", src: "erDiagram\nsubgraph sales [Sales side]\nORDER\nend\nsales ||--|| CAR : ships", shows: []string{"Sales side", "ORDER", "ships"}},
 		{name: "classes on relation ends", src: "erDiagram\nA o{--|| B:::hot : has\nclassDef hot fill:#f00", shows: []string{"A", "B"}, hides: []string{":::", "hot"}},
 		{name: "a block on one line", src: "erDiagram\nCAR { string make PK, FK \"why\" int year }", shows: []string{"make", "PK,FK why", "year"}},
+		{name: "a relation with itself", src: "erDiagram\nBOSS ||--o{ BOSS : manages", shows: []string{"↻ 1 manages 0..n"}},
 		{name: "a block that never closes", src: "erDiagram\nCAR {\nstring make", refusal: "closing"},
 		{name: "words that are not a relation", src: "erDiagram\nCAR drives fast", refusal: "can't read"},
 	})

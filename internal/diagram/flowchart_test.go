@@ -40,6 +40,8 @@ func TestFlowchartFeatures(t *testing.T) {
 		{name: "screen reader text", src: "flowchart TD\naccTitle: Hidden title\naccDescr {\n more hidden\n}\nA-->B", hides: []string{"Hidden", "hidden"}},
 		{name: "a collapsed group", src: "flowchart TD\nsubgraph one [My Group]\nA-->B\nend\nS-->one\none@{ view: collapsed }", shows: []string{"My Group", "╓"}, hides: []string{"A", "B"}},
 		{name: "a direction that does not exist", src: "flowchart TD\nsubgraph s\ndirection XY\nA\nend", refusal: "can't read"},
+		{name: "an edge to itself keeps its label", src: "flowchart TD\nA-->|again|A", shows: []string{"↻ again"}},
+		{name: "an edge to itself without a label", src: "flowchart TD\nA-->A", shows: []string{"↻"}},
 		{name: "an unfinished quote", src: "flowchart TD\nA[\"never closed", refusal: "can't read"},
 	})
 }

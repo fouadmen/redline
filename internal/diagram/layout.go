@@ -134,6 +134,7 @@ func (g *graph) draw(maxW int) *Canvas {
 		g.boxGroups(maxW)
 		g.moveGroupEdgesInside()
 	}
+	g.writeLoopsInTheirNodes()
 	parts := g.parts()
 	if len(parts) == 0 {
 		return nil
@@ -151,6 +152,25 @@ func (g *graph) draw(maxW int) *Canvas {
 		return cs[0]
 	}
 	return pack(cs, maxW)
+}
+
+func (g *graph) writeLoopsInTheirNodes() {
+	for _, e := range g.edges {
+		n := e.from
+		if n != e.to || e.hidden || n.content != nil || n.shape == start || n.shape == end {
+			continue
+		}
+		text := "↻ " + strings.Join(strings.Fields(e.fromText+" "+e.label+" "+e.toText), " ")
+		switch {
+		case n.prose != nil:
+			n.prose = append(n.prose, row{text: text})
+		case n.shape == table:
+			n.rows = append(n.rows, row{text: text})
+		default:
+			n.label += "\n" + strings.TrimSpace(text)
+		}
+		e.hidden = true
+	}
 }
 
 func (g *graph) parts() []*graph {
