@@ -112,6 +112,9 @@ func (r *renderer) measure(units []unit, index int, capital bool) []unit {
 		u.rows, u.w = len(lines), widest(lines)+room.indent
 		u.drawing, u.art = drawing, drawing && !isMermaid(b)
 		u.centered = drawing && room.indent == 0 && !u.art && hasBoxes(lines)
+	case look == lookFormula:
+		lines := r.drawFormula(b, room)
+		u.rows, u.w = len(lines), max(widest(lines), room.prose)+room.indent
 	case look == lookCode:
 		card := r.cardSize(b, room)
 		u.rows, u.w = card.rows, card.w+room.indent
@@ -161,7 +164,7 @@ func (r *renderer) drawingsWithQuery() map[int]bool {
 	}
 	var found map[int]bool
 	for i := range r.doc.Blocks {
-		if b := &r.doc.Blocks[i]; isDrawing(b) && strings.Contains(strings.ToLower(strings.Join(b.Code, "\n")), r.query) {
+		if b := &r.doc.Blocks[i]; (isDrawing(b) || isFormula(b)) && strings.Contains(strings.ToLower(strings.Join(b.Code, "\n")), r.query) {
 			if found == nil {
 				found = map[int]bool{}
 			}

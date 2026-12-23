@@ -41,9 +41,13 @@ const (
 	lookText
 	lookCode
 	lookDrawing
+	lookFormula
 )
 
 func (r *renderer) lookOf(b *mdparse.Block) blockLook {
+	if isFormula(b) && !r.showsAsText(b) {
+		return lookFormula
+	}
 	switch b.Kind {
 	case mdparse.KParagraph, mdparse.KListItem:
 		return lookText
@@ -132,6 +136,8 @@ func (r *renderer) drawInside(b *mdparse.Block, room innerRoom, capital bool) []
 	case lookDrawing:
 		lines, _ := r.drawDrawing(b, room.wide)
 		return lines
+	case lookFormula:
+		return r.drawFormula(b, room)
 	case lookCode:
 		return r.drawCode(b, room)
 	case lookText:

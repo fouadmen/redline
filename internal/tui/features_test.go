@@ -255,3 +255,16 @@ func TestWhatLinksHere(t *testing.T) {
 		t.Fatalf("at %s:%d", m.path, m.current().start)
 	}
 }
+
+func TestFormulas(t *testing.T) {
+	m := open(t, "Energy is $E = mc^2$ here, but $5 and $10 are prices.\n\n$$\n\\frac{a+b}{2}\n$$\n\n```math\n\\sqrt{x}\n```\n\n$$\n\\unknowncommand{x}\n$$\n")
+	screenHas(t, m, "E = mc²", "$5 and $10", "a + b", "─────", "√x", "shown as text", "\\unknowncommand")
+	screenLacks(t, m, "\\frac", "\\sqrt")
+	press(m, "/", "frac")
+	screenHas(t, m, "\\frac{a+b}{2}")
+	press(m, "esc")
+	for w := 24; w < 120; w += 5 {
+		m.resize(w, 40)
+		check(t, m, "formulas")
+	}
+}
