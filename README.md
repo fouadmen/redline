@@ -111,6 +111,24 @@ The [install script](#quick-start) sets up Rex when the `rex` command is on your
 - Search the command palette for **Markdown** to open a tab or split, browse a folder, or review changed files.
 - Press `S` in Redline to send feedback to a [recognized coding agent](internal/rex/agents.lua). Redline avoids sending input to an agent waiting for confirmation.
 
+### Open files from Claude Code
+
+Claude Code shows raw Markdown when you click a file in a reply. A Claude Code mod can open the file in Redline instead, in a split beside the chat. Redline doesn’t include this mod, but you can ask Claude Code to write it:
+
+```text
+Make a mod that opens Markdown files in Redline. When I click a link or a path
+to a Markdown file in a reply, run this with the file's absolute path:
+
+    rex do redline_split -b "$REX_BLOCK" file=/path/to/plan.md
+
+Keep one Redline split open at a time. Leave every other link alone, and change
+nothing outside Rex. Install the mod for all my sessions.
+```
+
+Run `/reload-plugins` in sessions that are already open. Then click a file, comment on it, and press `S` to send the review back to Claude Code.
+
+The mod needs Rex, the actions from the install script, and Claude Code’s fullscreen view (`"tui": "fullscreen"` in its settings), where it receives clicks.
+
 ## Scripts and coding agents
 
 ```sh
