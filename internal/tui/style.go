@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"image"
 	"slices"
 	"strconv"
 	"strings"
@@ -315,14 +316,17 @@ type cell struct {
 }
 
 type screen struct {
-	w, h               int
-	cells, shown       []cell
-	cursorX            int
-	cursorY            int
-	buf                []byte
-	links              *linkTable
-	cursorVisible      bool
-	pictures, previous []placement
+	w, h            int
+	cells, shown    []cell
+	cursorX         int
+	cursorY         int
+	buf             []byte
+	links           *linkTable
+	cursorVisible   bool
+	pictures        []hungPicture
+	covers          []image.Rectangle
+	placing, placed []placement
+	discarded       []int
 }
 
 func (s *screen) linkAt(x, y int) string {
@@ -415,10 +419,8 @@ func (s *screen) flush() []byte {
 	fresh := s.shown == nil
 	if fresh {
 		s.shown = make([]cell, len(s.cells))
-		b = append(b, "\x1b[0m\x1b[2J"...)
-	} else {
-		b = append(b, "\x1b[0m"...)
 	}
+	b = append(b, "\x1b[0m"...)
 	base := len(b)
 	for y := range s.h {
 		row, old := s.cells[y*s.w:(y+1)*s.w], s.shown[y*s.w:(y+1)*s.w]

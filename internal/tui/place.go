@@ -3,6 +3,7 @@ package tui
 import (
 	"cmp"
 	"maps"
+	"path/filepath"
 	"slices"
 
 	"redline/internal/mdparse"
@@ -13,6 +14,7 @@ type item struct {
 	*unit
 	above                *mdparse.Block
 	comment              *review.Comment
+	picture              *picture
 	off                  int
 	x                    int
 	unitIndex            int32
@@ -33,21 +35,24 @@ type geometry struct {
 
 type placer struct {
 	geometry
-	r         *renderer
-	view      viewMode
-	folds     folds
-	comments  []*review.Comment
-	findings  []review.Finding
-	hunks     []review.Hunk
-	picture   func(b *mdparse.Block, it *item)
-	lastPage  int
-	lineCount int
+	r           *renderer
+	view        viewMode
+	folds       folds
+	comments    []*review.Comment
+	findings    []review.Finding
+	hunks       []review.Hunk
+	folder      string
+	pictures    pictureRoom
+	pictureFrom func(pictureSource) *picture
+	lastPage    int
+	lineCount   int
 }
 
 func (m *model) newPlacer() *placer {
 	p := &placer{
 		geometry: geometry{m.w, m.bodyHeight(), m.page, m.col, m.room, m.margin},
-		r:        m.newRenderer(), view: m.view, folds: m.folds, picture: m.reservePicture,
+		r:        m.newRenderer(), view: m.view, folds: m.folds,
+		folder: filepath.Dir(m.path), pictures: m.pictureRoom(), pictureFrom: m.pictureFinder(),
 		lastPage: m.book.PageCount() - 1, lineCount: m.book.Lines.Len(),
 	}
 	for _, c := range m.rev.Comments {
@@ -72,7 +77,7 @@ func (p *placer) forBackground() *placer {
 	copied.r = &quiet
 	copied.folds.changed = maps.Clone(p.folds.changed)
 	quiet.folds = copied.folds
-	copied.picture = func(*mdparse.Block, *item) {}
+	copied.pictureFrom = pictureFinderInBackground()
 	return &copied
 }
 
@@ -110,7 +115,7 @@ func (p *placer) place(pg *page) {
 		at := lastVisible(c.End)
 		comments[at] = append(comments[at], c)
 	}
-	pg.warnings = nil
+	pg.warnings, pg.hasPictures = nil, false
 	for _, f := range linesWithin(p.findings, first, last, func(f review.Finding) int { return f.Line }) {
 		if pg.warnings == nil {
 			pg.warnings = map[int][]line{}
@@ -144,7 +149,7 @@ func (p *placer) place(pg *page) {
 			it.gap = 0
 		}
 		if u.block != nil && p.view == viewRead {
-			p.picture(u.block, it)
+			p.reservePicture(pg, it)
 		}
 		if u.w > p.room || u.centered {
 			it.x = (p.room - u.w) / 2

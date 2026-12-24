@@ -484,6 +484,7 @@ func (m *model) paintTree(h int) {
 		bg = t.panel
 	}
 	s.fill(0, headRows, w, headRows+h, style{fg: t.text, bg: bg})
+	s.cover(0, headRows, w, headRows+h)
 	if t.plain || !m.docked() {
 		for y := headRows; y < headRows+h; y++ {
 			s.put(w-1, y, text("│", style{fg: t.faint}), m.w)

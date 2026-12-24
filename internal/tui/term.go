@@ -23,14 +23,15 @@ const (
 )
 
 type event struct {
-	key        string
-	paste      string
-	mouse      string
-	x, y       int
-	focus      string
-	size       bool
-	graphics   bool
-	background terminalBackground
+	key         string
+	paste       string
+	mouse       string
+	x, y        int
+	focus       string
+	size        bool
+	graphics    bool
+	lostPicture int
+	background  terminalBackground
 }
 
 type terminal struct {
@@ -41,9 +42,10 @@ type terminal struct {
 }
 
 const (
-	enterSeq = "\x1b[?1049h\x1b[?25l\x1b[?1002h\x1b[?1006h\x1b[?1004h\x1b[?2004h\x1b[>1u"
-	leaveSeq = "\x1b[<u\x1b[?2004l\x1b[?1004l\x1b[?1006l\x1b[?1002l\x1b[?25h\x1b[0 q\x1b[?1049l"
-	askColor = "\x1b]11;?\x1b\\"
+	clearScreen = "\x1b[2J"
+	enterSeq    = "\x1b[?1049h\x1b[?25l\x1b[?1002h\x1b[?1006h\x1b[?1004h\x1b[?2004h\x1b[>1u"
+	leaveSeq    = clearScreen + "\x1b[<u\x1b[?2004l\x1b[?1004l\x1b[?1006l\x1b[?1002l\x1b[?25h\x1b[0 q\x1b[?1049l"
+	askColor    = "\x1b]11;?\x1b\\"
 )
 
 func newTerminal() *terminal {
@@ -226,6 +228,9 @@ func parseEscape(b []byte) (event, int) {
 		if string(b[1:end]) == "_Gi=31;OK" {
 			return event{graphics: true}, end + skip
 		}
+		if answer, ok := strings.CutPrefix(string(b[1:end]), "_G"); ok {
+			return event{lostPicture: lostPicture(answer)}, end + skip
+		}
 		return event{background: parseBackground(string(b[2:end]))}, end + skip
 	case 0x1b:
 		return event{key: "esc"}, 1
@@ -299,6 +304,18 @@ func parseEscape(b []byte) (event, int) {
 		}
 	}
 	return event{}, n
+}
+
+func lostPicture(answer string) (id int) {
+	keys, message, _ := strings.Cut(answer, ";")
+	if message == "OK" {
+		return 0
+	}
+	if number, ok := strings.CutPrefix(keys, "i="); ok {
+		number, _, _ = strings.Cut(number, ",")
+		id, _ = strconv.Atoi(number)
+	}
+	return id
 }
 
 func mouseEvent(args string, final byte) event {

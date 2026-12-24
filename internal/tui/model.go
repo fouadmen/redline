@@ -4,6 +4,7 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"image"
 	"io"
 	"os"
 	"path/filepath"
@@ -60,38 +61,36 @@ type model struct {
 	readSections, unreadWords int
 	docMod                    time.Time
 
-	w, h                 int
-	scr                  screen
-	pictureMode          pictureMode
-	cellRatio, cellWidth float64
-	pictures             map[int]*picture
-	picturesSearched     map[int]bool
-	readyPictures        []*picture
-	look                 look
-	t                    *theme
-	links                linkTable
-	view                 viewMode
-	pages                []*page
-	heights              pageHeights
-	measuring            *mdparse.Book
-	folds                folds
-	found                []match
-	matches              matchCounts
-	items                []item
-	drawn                map[int][]line
-	lowestThroughItem    []int32
-	cur                  int
-	selection            selected
-	top, total           int
-	from                 float64
-	rail, col            int
-	railW                int
-	page                 int
-	room, margin         int
-	query                string
-	searchFrom           int
-	hideResolved         bool
-	hideLint             bool
+	w, h              int
+	scr               screen
+	pictureMode       pictureMode
+	cell              image.Point
+	album             album
+	look              look
+	t                 *theme
+	links             linkTable
+	view              viewMode
+	pages             []*page
+	heights           pageHeights
+	measuring         *mdparse.Book
+	folds             folds
+	found             []match
+	matches           matchCounts
+	items             []item
+	drawn             map[int][]line
+	lowestThroughItem []int32
+	cur               int
+	selection         selected
+	top, total        int
+	from              float64
+	rail, col         int
+	railW             int
+	page              int
+	room, margin      int
+	query             string
+	searchFrom        int
+	hideResolved      bool
+	hideLint          bool
 
 	edit    *editor
 	pick    *picker
@@ -164,7 +163,9 @@ func Browse(root string, docs []review.DocInfo, agent string) error {
 func (t *terminal) reviewer(files []string, agent string) *model {
 	useLittleMemory()
 	w, h := t.size()
-	return newModel(t.out, files, agent, w, h)
+	m := newModel(t.out, files, agent, w, h)
+	m.preparePictures(t)
+	return m
 }
 
 func RunStdin() (err error) {
@@ -197,9 +198,7 @@ func (m *model) run(t *terminal) (err error) {
 	if err := m.draw(); err != nil {
 		return err
 	}
-	if m.path != "" {
-		m.startPictures(t)
-	}
+	m.askForGraphics()
 	m.asked = m.path != "" && review.Asked(m.path)
 	m.report()
 	if m.look.Theme == "" {
@@ -254,15 +253,20 @@ func (m *model) loop(t *terminal) error {
 		poll = ticker.C
 	}
 	var frames <-chan time.Time
+	var morePictures <-chan struct{}
+	atOnce := make(chan struct{})
+	close(atOnce)
 	handle := func(e event) {
 		if e.graphics {
 			m.usePictures(picturesByTerminal)
 			return
 		}
+		if e.lostPicture > 0 {
+			m.terminalLost(e.lostPicture)
+			return
+		}
 		if e.size {
-			if m.pictureMode != noPictures {
-				m.measureCells(t)
-			}
+			m.measureCells(t)
 			m.resize(t.size())
 			return
 		}
@@ -293,10 +297,12 @@ func (m *model) loop(t *terminal) error {
 				m.scan(4 * time.Second)
 			}
 			m.refresh()
+			m.refreshPictures()
 			m.asked = review.Asked(m.path)
 			m.report()
 		case <-frames:
 			m.glide()
+		case <-morePictures:
 		}
 		if p := m.program; p != nil {
 			m.program = nil
@@ -309,6 +315,7 @@ func (m *model) loop(t *terminal) error {
 				return err
 			}
 			t.read()
+			m.terminalForgotPictures()
 			m.resize(t.size())
 			start(p.then(err)(m))
 		}
@@ -316,7 +323,10 @@ func (m *model) loop(t *terminal) error {
 			return err
 		}
 		work()
-		frames = nil
+		morePictures, frames = nil, nil
+		if m.album.isSending {
+			morePictures = atOnce
+		}
 		if m.moving() {
 			frames = time.After(8 * time.Millisecond)
 		}
@@ -335,6 +345,9 @@ func (m *model) draw() error {
 		return m.outputErr
 	}
 	m.paint()
+	if err := m.sendPictures(); err != nil {
+		return err
+	}
 	if b := m.scr.flush(); b != nil {
 		_, err := m.out.Write(b)
 		return err

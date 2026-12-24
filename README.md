@@ -99,7 +99,9 @@ Put an image in its own paragraph or list item, for example `![Checkout](diagram
 
 Rex, Kitty and Ghostty show the picture itself. Other terminals show it as a color mosaic. Press `Enter` to open it in your image viewer. SVG needs `rsvg-convert` on your `PATH` (on macOS, run `brew install librsvg`).
 
-Redline reads a picture only when it reaches the screen. It shows alt text for remote, missing or oversized images, and never downloads images. Source and diff views stay text-only.
+Redline reads pictures a few screens ahead, hands each one to the terminal once, and then only moves it, so pictures stay in place while you scroll, resize or open a menu. The terminal keeps about 64 MB of them at most. When a picture’s file changes, the new version replaces the old one by itself.
+
+Redline shows alt text for remote, missing, broken or oversized images, and never downloads images. Source and diff views stay text-only, and so do slides.
 
 ## Rex integration
 

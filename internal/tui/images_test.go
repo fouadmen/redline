@@ -25,24 +25,32 @@ func testImage(width, height int) *image.RGBA {
 
 func writePNG(t *testing.T, m *model, name string, width, height int) {
 	t.Helper()
+	writeImage(t, m, name, testImage(width, height))
+}
+
+func writeImage(t *testing.T, m *model, name string, img image.Image) {
+	t.Helper()
 	var b bytes.Buffer
-	if err := png.Encode(&b, testImage(width, height)); err != nil {
+	if err := png.Encode(&b, img); err != nil {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(filepath.Dir(m.path), name), b.String())
 }
 
 func startPicturesIn(m *model, mode pictureMode) {
-	m.cellRatio, m.cellWidth = .5, 10
+	m.album = album{}
+	m.cell = image.Pt(10, 20)
 	m.usePictures(mode)
-	work(m)
 	settlePictures(m)
 }
 
 func settlePictures(m *model) {
-	view(m)
-	work(m)
-	view(m)
+	m.from = float64(m.top)
+	m.try(m.draw())
+	for len(m.jobs) > 0 || m.album.isSending {
+		work(m)
+		m.try(m.draw())
+	}
 }
 
 func TestPicturesDrawnByTheTerminal(t *testing.T) {
@@ -53,6 +61,7 @@ func TestPicturesDrawnByTheTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeFile(t, filepath.Join(filepath.Dir(m.path), "hills.jpg"), b.String())
+	w := watch(t, m)
 	if !strings.Contains(view(m), "Hills") || len(m.scr.pictures) != 0 {
 		t.Fatal("expected alt text before the terminal answers")
 	}
@@ -61,44 +70,31 @@ func TestPicturesDrawnByTheTerminal(t *testing.T) {
 		t.Fatal(events)
 	}
 	startPicturesIn(m, picturesByTerminal)
-	if len(m.pictures) != 2 {
-		t.Fatalf("found %d pictures", len(m.pictures))
+	if w.uploads == 0 || len(m.album.drawn) != 2 {
+		t.Fatalf("sent %d pictures", len(m.album.drawn))
 	}
 	for _, treeOn := range []bool{false, true} {
 		if treeOn {
 			m.tree = &tree{shown: true}
 		}
-		for w := 24; w < 200; w += 5 {
-			m.resize(w, 24)
+		for width := 24; width < 200; width += 5 {
+			m.resize(width, 24)
 			settlePictures(m)
-			if len(m.scr.pictures) == 0 || m.items[1].off <= m.items[0].off+int(m.items[0].imageRows) {
-				t.Fatalf("missing or overlapping picture at %d", w)
+			if len(w.pieces) == 0 || m.items[1].off <= m.items[0].off+int(m.items[0].imageRows) {
+				t.Fatalf("missing or overlapping picture at %d", width)
 			}
-			for _, p := range m.scr.pictures {
-				if p.x < m.treeEdge() || p.x+p.cols > w-2 || p.y < headRows || p.y+p.rows > m.h-footRows {
-					t.Fatalf("outside page at %d: %+v", w, p)
+			page := image.Rect(m.treeEdge(), headRows, width-2, m.h-footRows)
+			for _, piece := range w.pieces {
+				if !piece.cells.In(page) {
+					t.Fatalf("outside page at %d: %v", width, piece.cells)
 				}
 			}
 		}
 	}
-	frame := string(m.scr.flush())
-	if !strings.Contains(frame, "_Ga=t") || !strings.Contains(frame, "_Ga=p") {
-		t.Fatal("missing upload or placement")
-	}
-	m.top = 3
-	view(m)
-	if m.scr.pictures[0].skip == 0 || strings.Contains(string(m.scr.flush()), "_Ga=t,f=100,i=1,") {
-		t.Fatal("expected a crop without a second upload")
-	}
-	press(m, "?")
-	view(m)
-	if len(m.scr.pictures) != 0 {
-		t.Fatal("help covered by picture")
-	}
-	press(m, "esc", "v")
-	view(m)
-	if len(m.scr.pictures) != 0 || !strings.Contains(string(m.scr.flush()), "_Ga=d,d=I") {
-		t.Fatal("source view kept pictures")
+	press(m, "v")
+	settlePictures(m)
+	if len(w.pieces) != 0 {
+		t.Fatal("source view shows pictures")
 	}
 }
 
@@ -133,23 +129,27 @@ func TestPicturesKeepLittleInMemory(t *testing.T) {
 		m.scroll(5)
 		settlePictures(m)
 	}
-	held := 0
-	for _, p := range m.pictures {
-		if p.pixels.upload != "" {
-			held++
+	for _, p := range m.album.drawn {
+		for _, s := range p.shown.strips {
+			if len(s.data) > 0 {
+				t.Fatal("kept pixels that the terminal already has")
+			}
 		}
-	}
-	if held > mostSpareImagesReady+4 {
-		t.Fatalf("%d pictures stay in memory", held)
 	}
 }
 
 func TestLargePhotoIsSentSmall(t *testing.T) {
 	m := open(t, "![Big](big.png)")
 	writePNG(t, m, "big.png", 3000, 1500)
+	w := watch(t, m)
 	startPicturesIn(m, picturesByTerminal)
-	if sent := m.scr.pictures[0].pic.pixels.width; sent > m.room*10 {
-		t.Fatalf("sent %d pixels across for %d columns", sent, m.room)
+	for _, sent := range w.pictures {
+		if sent.size.X > m.room*10 {
+			t.Fatalf("sent %d pixels across for %d columns", sent.size.X, m.room)
+		}
+	}
+	if len(w.pictures) == 0 {
+		t.Fatal("sent nothing")
 	}
 }
 
@@ -160,8 +160,9 @@ func TestSVGPicture(t *testing.T) {
 	m := open(t, "![Circle](circle.svg)")
 	svg := filepath.Join(filepath.Dir(m.path), "circle.svg")
 	writeFile(t, svg, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><circle cx="50" cy="25" r="20"/></svg>`)
+	w := watch(t, m)
 	startPicturesIn(m, picturesByTerminal)
-	if len(m.scr.pictures) != 1 {
+	if len(w.pieces) == 0 {
 		t.Fatal("missing SVG")
 	}
 	for _, theme := range themes {
@@ -182,11 +183,16 @@ func TestSVGPicture(t *testing.T) {
 	if err := os.Remove(svg); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.load(); err != nil {
-		t.Fatal(err)
+	m.layout()
+	settlePictures(m)
+	if len(w.pieces) == 0 {
+		t.Fatal("back in reading view without the picture")
 	}
-	work(m)
-	if !strings.Contains(view(m), "Circle") || len(m.scr.pictures) != 0 {
+	for range 2 {
+		m.refreshPictures()
+	}
+	settlePictures(m)
+	if !strings.Contains(view(m), "Circle") || len(w.pieces) != 0 {
 		t.Fatal("missing fallback")
 	}
 }

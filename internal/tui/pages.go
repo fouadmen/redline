@@ -18,6 +18,7 @@ type page struct {
 	items       []item
 	rows        int
 	warnings    map[int][]line
+	hasPictures bool
 }
 
 type measureKey struct {
@@ -34,17 +35,19 @@ const (
 )
 
 type pageHeights struct {
-	key     measureKey
-	rows    []int32
-	exact   []bool
-	version int
+	key         measureKey
+	rows        []int32
+	exact       []bool
+	hasPictures []bool
+	pictures    pictureRoom
+	version     int
 }
 
 func (h *pageHeights) reset(key measureKey) {
 	pages := key.book.PageCount()
 	keepsGuesses := h.key.book == key.book && h.key.view == key.view
 	old := h.rows
-	h.key, h.rows, h.exact = key, make([]int32, pages), make([]bool, pages)
+	h.key, h.rows, h.exact, h.hasPictures = key, make([]int32, pages), make([]bool, pages), make([]bool, pages)
 	h.version++
 	for i := range h.rows {
 		first, last := key.book.PageLines(i)
@@ -80,6 +83,29 @@ func (h *pageHeights) outdate(from, to int) {
 	}
 	h.version++
 }
+
+func (h *pageHeights) refitPictures(room pictureRoom) {
+	if h.pictures == room {
+		return
+	}
+	h.pictures = room
+	h.version++
+	for i, has := range h.hasPictures {
+		h.exact[i] = h.exact[i] && !has
+	}
+}
+
+func (h *pageHeights) learn(p measuredPage) {
+	h.rows[p.index], h.hasPictures[p.index], h.exact[p.index] = p.rows, p.hasPictures, true
+}
+
+type measuredPage struct {
+	index       int
+	rows        int32
+	hasPictures bool
+}
+
+func (p *page) heights() measuredPage { return measuredPage{p.index, int32(p.rows), p.hasPictures} }
 
 func (m *model) outdateLines(from, to int) {
 	if m.book != nil && len(m.heights.rows) > 0 {
@@ -188,12 +214,13 @@ func (m *model) placePages() {
 	if m.heights.key != key {
 		m.heights.reset(key)
 	}
+	m.heights.refitPictures(m.pictureRoom())
 	p := m.newPlacer()
 	m.items, m.drawn = m.items[:0], nil
 	for _, pg := range m.pages {
 		p.r.measurePage(pg, key)
 		p.place(pg)
-		m.heights.rows[pg.index], m.heights.exact[pg.index] = int32(pg.rows), true
+		m.heights.learn(pg.heights())
 	}
 	for _, pg := range m.pages {
 		start := m.rowsAbove() + m.heights.before(pg.index)
@@ -205,7 +232,8 @@ func (m *model) placePages() {
 	}
 	m.finishItems()
 	m.total = m.rowsAbove() + m.heights.before(len(m.heights.rows))
-	m.findPicturesInPages()
+	m.measureOtherPictures()
+	m.forgetDistantPictures()
 	m.measureElsewhere()
 }
 
@@ -240,12 +268,12 @@ func (m *model) measureElsewhere() {
 	m.measuring = book
 	p := m.newPlacer().forBackground()
 	m.whenQuiet(book, func() after {
-		rows := make([]int32, len(todo))
+		measured := make([]measuredPage, len(todo))
 		for i := range todo {
 			pg := p.r.openPage(todo[i])
 			p.r.measurePage(pg, key)
 			p.place(pg)
-			rows[i] = int32(pg.rows)
+			measured[i] = pg.heights()
 			pg.recycle()
 		}
 		return func(m *model) cmd {
@@ -253,7 +281,7 @@ func (m *model) measureElsewhere() {
 				m.measuring = nil
 			}
 			if m.heights.key == key && m.heights.version == version {
-				m.applyRows(todo, rows)
+				m.applyHeights(measured)
 			}
 			m.measureElsewhere()
 			return nil
@@ -261,12 +289,12 @@ func (m *model) measureElsewhere() {
 	})
 }
 
-func (m *model) applyRows(pages []int, rows []int32) {
+func (m *model) applyHeights(measured []measuredPage) {
 	first := m.pages[0].index
 	startBefore := m.heights.before(first)
-	for i, page := range pages {
-		if !m.heights.exact[page] {
-			m.heights.rows[page], m.heights.exact[page] = rows[i], true
+	for _, page := range measured {
+		if !m.heights.exact[page.index] {
+			m.heights.learn(page)
 		}
 	}
 	shift := m.heights.before(first) - startBefore

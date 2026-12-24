@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"image"
 	"slices"
 	"strings"
 
@@ -21,7 +22,7 @@ func (m *model) paint() {
 	base := style{fg: t.text, bg: t.ground}
 	s.fill(0, 0, m.w, m.h, base)
 	s.cursorX = -1
-	s.pictures = s.pictures[:0]
+	s.pictures, s.covers = s.pictures[:0], s.covers[:0]
 	if m.zoom != nil {
 		m.paintZoom()
 		return
@@ -36,6 +37,7 @@ func (m *model) paint() {
 	}
 	h := m.bodyHeight()
 	m.paintBody(h)
+	m.tendPictures(m.shownTop(), h)
 	if m.rail >= 0 {
 		m.paintRail(h)
 	}
@@ -78,9 +80,11 @@ func (m *model) paintBody(h int) {
 		edge := min(x, m.col)
 		y0 := headRows + it.off - top
 		from, to := max(y0, headRows), min(y0+it.height(), headRows+h)
-		if rows := int(it.imageRows); rows > 0 && !m.isCovered() && m.treeEdge() <= x {
-			if bottom := min(to, y0+rows); bottom > from {
-				m.paintPicture(m.pictures[it.block.Start], x+(m.room-int(it.imageCols))/2, y0, from, bottom)
+		if it.imageRows > 0 {
+			left := x + (m.room-int(it.imageCols))/2
+			frame := image.Rect(left, y0, left+int(it.imageCols), y0+int(it.imageRows))
+			if visible := frame.Intersect(image.Rect(0, headRows, m.w-2, headRows+h)); !visible.Empty() {
+				m.paintPicture(it.picture, frame, visible)
 			}
 		}
 		end := max(it.w, m.room)
@@ -124,8 +128,6 @@ func (m *model) paintBody(h int) {
 		}
 	}
 }
-
-func (m *model) isCovered() bool { return m.help || m.pick != nil || m.glance != nil }
 
 func (m *model) paintBars(it *item, top, h int) {
 	from, to := max(it.off-int(it.gap), top), min(it.off, top+h)
@@ -485,6 +487,7 @@ func (m *model) panel(x, y, w, h int, title string) {
 	t, s := m.t, &m.scr
 	st := style{fg: t.gold.mix(t.panel, 0.45), bg: t.panel}
 	s.fill(x, y, x+w, y+h, style{fg: t.text, bg: t.panel})
+	s.cover(x, y, x+w, y+h)
 	s.put(x, y, text("╭"+strings.Repeat("─", w-2)+"╮", st), m.w)
 	for k := y + 1; k < y+h-1; k++ {
 		s.put(x, k, text("│", st), m.w)

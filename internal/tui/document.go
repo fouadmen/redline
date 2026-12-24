@@ -57,7 +57,7 @@ func (m *model) previewFile(path string, line int) error {
 		}
 	}
 	m.path, m.view, m.query, m.docMod, m.asked = path, viewRead, "", docMod, false
-	m.items, m.pages, m.folds, m.compared, m.pictures = nil, nil, folds{}, comparison{}, nil
+	m.items, m.pages, m.folds, m.compared = nil, nil, folds{}, comparison{}
 	m.cur, m.top, m.from = 0, 0, 0
 	m.lint = nil
 	if line == 0 && len(rev.Read) == 0 && m.previewLargeDocument(src, rev) {
@@ -170,7 +170,6 @@ func (m *model) take(src string, rev *review.Review) error {
 		}
 	}
 	m.src, m.hash, m.book = src, read.hash, book
-	m.pictures = nil
 	m.adopt(rev)
 	m.checkInBackground()
 	return nil
